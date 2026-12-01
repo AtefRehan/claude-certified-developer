@@ -1,0 +1,235 @@
+[
+ {
+  "n": 1,
+  "name": "Agents and Workflows",
+  "lessons": [
+   {
+    "code": "1.1",
+    "title": "Agent architecture: workflows, agents and orchestrator–subagent hierarchies",
+    "pages": []
+   },
+   {
+    "code": "1.2",
+    "title": "Ways to build and host a Claude agent",
+    "pages": [
+     "Ways to build and host a Claude agent",
+     "The Agent SDK query() loop, hooks and subagents"
+    ]
+   },
+   {
+    "code": "1.3",
+    "title": "Agent patterns and frameworks: workflows, subagents, and memory",
+    "pages": []
+   }
+  ]
+ },
+ {
+  "n": 2,
+  "name": "Applications and Integration",
+  "lessons": [
+   {
+    "code": "2.1",
+    "title": "Turning functional requirements into a Claude model choice",
+    "pages": [
+     "Turning functional requirements into a Claude model choice",
+     "Infrastructure requirements: platform, data residency, ZDR and capacity"
+    ]
+   },
+   {
+    "code": "2.2",
+    "title": "Claude Model Lifecycle: Deprecation, Retirement and Migration",
+    "pages": [
+     "Claude Model Lifecycle: Deprecation, Retirement and Migration",
+     "Evaluating, Versioning and Rolling Out Changes to Claude Systems"
+    ]
+   },
+   {
+    "code": "2.3",
+    "title": "Claude Messages API mechanics: requests, state, tools, streaming and vision",
+    "pages": [
+     "Claude Messages API mechanics: requests, state, tools, streaming and vision",
+     "Message Batches API and choosing batch over realtime calls"
+    ]
+   },
+   {
+    "code": "2.4",
+    "title": "Calling the Claude API: REST, JSON and sync vs async patterns",
+    "pages": [
+     "Calling the Claude API: REST, JSON and sync vs async patterns",
+     "Claude Code in Git, CI, code review and refactoring"
+    ]
+   },
+   {
+    "code": "2.5",
+    "title": "Claude application design: surfaces, instruction placement and output schemas",
+    "pages": [
+     "Claude application design: surfaces, instruction placement and output schemas",
+     "Session hygiene and plugin management in Claude Code"
+    ]
+   },
+   {
+    "code": "2.6",
+    "title": "Configuration management for Claude: CLAUDE.md, settings, model and prompt pinning",
+    "pages": []
+   }
+  ]
+ },
+ {
+  "n": 3,
+  "name": "Claude Code",
+  "lessons": [
+   {
+    "code": "3.1",
+    "title": "Claude Code Project Configuration: CLAUDE.md, Rules, Auto Memory and settings.json",
+    "pages": [
+     "Claude Code Project Configuration: CLAUDE.md, Rules, Auto Memory and settings.json",
+     "Running Claude Code: Skills, Subagents, Sessions, Headless and Auto Mode"
+    ]
+   }
+  ]
+ },
+ {
+  "n": 4,
+  "name": "Eval, Testing, and Debugging",
+  "lessons": [
+   {
+    "code": "4.1",
+    "title": "Claude API error types and recovery strategies",
+    "pages": [
+     "Claude API error types and recovery strategies",
+     "Tracing Claude failures to the integration or the model"
+    ]
+   }
+  ]
+ },
+ {
+  "n": 5,
+  "name": "Model Selection and Optimization",
+  "lessons": [
+   {
+    "code": "5.1",
+    "title": "How LLMs work: tokens, context windows and sampling",
+    "pages": [
+     "How LLMs work: tokens, context windows and sampling",
+     "Claude model options: thinking, effort levels and fast mode"
+    ]
+   },
+   {
+    "code": "5.2",
+    "title": "Calling the Claude API over REST: endpoints, headers and SDKs",
+    "pages": [
+     "Calling the Claude API over REST: endpoints, headers and SDKs",
+     "Streaming Claude responses with server-sent events"
+    ]
+   },
+   {
+    "code": "5.3",
+    "title": "Choosing a Claude model: tiers, effort and fast mode",
+    "pages": [
+     "Choosing a Claude model: tiers, effort and fast mode",
+     "Claude thinking modes and breaking changes between models"
+    ]
+   },
+   {
+    "code": "5.4",
+    "title": "Claude token pricing, token counting and usage tracking",
+    "pages": [
+     "Claude token pricing, token counting and usage tracking",
+     "Prompt caching: breakpoints, TTLs and hit rates"
+    ]
+   }
+  ]
+ },
+ {
+  "n": 6,
+  "name": "Prompt and Context Engineering",
+  "lessons": [
+   {
+    "code": "6.1",
+    "title": "Context Window Budget and Tool Output Pruning",
+    "pages": [
+     "Context Window Budget and Tool Output Pruning",
+     "Compaction and Subagent Context Isolation"
+    ]
+   },
+   {
+    "code": "6.2",
+    "title": "Prompt engineering for Claude: clarity, examples, placement and format",
+    "pages": []
+   },
+   {
+    "code": "6.3",
+    "title": "Structured outputs and strict tool use",
+    "pages": [
+     "Structured outputs and strict tool use",
+     "Validating Claude responses before you use them"
+    ]
+   }
+  ]
+ },
+ {
+  "n": 7,
+  "name": "Security and Safety",
+  "lessons": [
+   {
+    "code": "7.1",
+    "title": "Prompt Injection and Jailbreak Defense for Claude Applications",
+    "pages": [
+     "Prompt Injection and Jailbreak Defense for Claude Applications",
+     "Agent Permissions, Secrets, and Data Protection"
+    ]
+   },
+   {
+    "code": "7.2",
+    "title": "Guardrail Layering and Content Policy for Claude Applications",
+    "pages": [
+     "Guardrail Layering and Content Policy for Claude Applications",
+     "Secure-by-Design Deployment: Least Privilege, Access Management, Secrets and Privacy"
+    ]
+   },
+   {
+    "code": "7.3",
+    "title": "Claude Code hook events, matchers and handler types",
+    "pages": [
+     "Claude Code hook events, matchers and handler types",
+     "PreToolUse guardrails: exit codes and permission decisions"
+    ]
+   },
+   {
+    "code": "7.4",
+    "title": "Claude API keys: identity, storage, rotation and leak response",
+    "pages": [
+     "Claude API keys: identity, storage, rotation and leak response",
+     "Workload identity federation and SDK credential precedence"
+    ]
+   }
+  ]
+ },
+ {
+  "n": 8,
+  "name": "Tools and MCPs",
+  "lessons": [
+   {
+    "code": "8.1",
+    "title": "Defining Claude Tools: Schemas, Descriptions, and Tool Set Design",
+    "pages": [
+     "Defining Claude Tools: Schemas, Descriptions, and Tool Set Design",
+     "Handling Claude Tool Calls: The Agentic Loop, Errors, and Approvals"
+    ]
+   },
+   {
+    "code": "8.2",
+    "title": "MCP Server Primitives: Tools, Resources, and Prompts",
+    "pages": [
+     "MCP Server Primitives: Tools, Resources, and Prompts",
+     "MCP Transports and Connecting Servers to Claude Code and the Agent SDK"
+    ]
+   },
+   {
+    "code": "8.3",
+    "title": "Built-in tools, custom tools, skills and MCP: choosing how to extend Claude",
+    "pages": []
+   }
+  ]
+ }
+]

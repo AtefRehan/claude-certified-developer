@@ -1,0 +1,41 @@
+{
+ "code": "6.3",
+ "summary": "Code that consumes Claude's output cannot tolerate approximations. JSON requested only through the prompt mostly parses, but still fails with syntax errors, missing fields, wrong types and schema violations. **Structured outputs** fix this at generation time with **constrained decoding**: sampling is limited to output valid under your schema. Send the schema in `output_config.format` with `type: \"json_schema\"`, or pass a Pydantic model as `output_format=` to `client.messages.parse()`, which fills `parsed_output`. Constraints like `minimum` and `maxLength` are moved into field descriptions and still checked in your code. Setting `strict: true` on a tool guarantees its `input` matches `input_schema`; the computer and browser use toolsets reject it.\n\nA schema guarantees shape, not truth, so validate. Branch on **`stop_reason`** before reading content: `end_turn` is complete, `max_tokens` and `model_context_window_exceeded` are truncation, `tool_use` means run the tool, `pause_turn` means resend as is, and **`refusal`** arrives as a successful response whose partial output you discard. Guard against an empty `end_turn` response. Use grounding techniques such as quote-first, cite-and-retract and best-of-N to check correctness. Without structured outputs, add parse handling, schema validation and retries.",
+ "decisions": [
+  ["A pipeline inserts Claude's JSON into a database and crashes on stray prose or missing fields.", "Use Structured Outputs with a JSON schema in `output_config.format`; prompt wording can reduce but never guarantee conformance."],
+  ["Agent handler receives `\"2\"` where it expects integer `2` in tool arguments.", "Set `strict: true` on the tool definition so the `input` in every `tool_use` block follows `input_schema`."],
+  ["A model lacks structured outputs, so the team uses a JSON template and example.", "Add parse error handling, schema validation and retries; the output is no longer guaranteed."],
+  ["A Pydantic field has `minimum: 100` and is used with `client.messages.parse()`.", "Claude sees a plain integer with the minimum in its description; the helper validates the minimum in your code."],
+  ["A JSON parse error occurs and `stop_reason` is `max_tokens`.", "Treat the response as incomplete (truncated), not as malformed JSON; do not just use a lenient parser or resend blindly."],
+  ["The last content block is a `tool_use` cut off by `max_tokens`.", "Retry the request with a higher `max_tokens`; do not run partial input or ask Claude to continue."],
+  ["A streamed answer shows two paragraphs, then ends with `stop_reason` `refusal`.", "Discard the partial output and retry on another Claude model (or beta `fallbacks=\"default\"`)."],
+  ["An `end_turn` response has an empty content list and the message structure is correct.", "Add a continuation prompt in a new user message; resending unchanged yields the same empty answer."],
+  ["Output is valid JSON but the invoice total may be wrong.", "Verify against sources: have the schema include a supporting quote and check it appears in the document."],
+  ["A tool fails on timeouts and Claude repeats the same call, with a bare \"error\" result.", "Return a specific `tool_result` error message naming the failure and a retry delay so Claude can adapt."]
+ ],
+ "terms": [
+  ["What is constrained decoding?", "Token sampling is limited to output valid under your schema, so the result always parses and has required fields and types."],
+  ["Which request field carries a JSON schema?", "`output_config.format` with `type: \"json_schema\"`."],
+  ["What does `client.messages.parse()` return the typed object in?", "`parsed_output`, with the Pydantic model passed as `output_format=`."],
+  ["What does `transform_schema()` do?", "Converts a schema as the helpers do (unsupported constraints into descriptions) and returns it for editing instead of sending."],
+  ["Where is `strict` set?", "Top level of the tool definition, next to `name`, `description` and `input_schema`."],
+  ["Which toolsets reject `strict: true`?", "`computer_toolset_20260801` and `browser_toolset_20260801`; the request is rejected."],
+  ["How long are compiled strict tool schemas cached?", "Up to 24 hours after last use, without the PHI protections of prompts and responses."],
+  ["What does `pause_turn` mean?", "A server-tool loop hit its iteration limit; send the assistant content back as it is and Claude continues."],
+  ["How do you branch on a refusal?", "On `stop_details.category`, not the explanation text; both fields can be `null`, which is normal."],
+  ["What are the grounding techniques listed?", "Quote first, cite and retract, best-of-N, allow uncertainty, restrict knowledge to provided documents."]
+ ],
+ "traps": [
+  {"trap": "A detailed prompt and worked example make JSON output fully reliable.", "why": "Nothing enforces the format; parse errors, missing fields and wrong types remain possible.", "fix": "Only structured outputs guarantee schema-compliant results."},
+  {"trap": "Unsupported constraints like `minimum` mean I cannot use structured outputs.", "why": "They are moved into the description and checked by the helper.", "fix": "Use `transform_schema()` or a validating SDK helper; the check happens in your code."},
+  {"trap": "A 200 response with `end_turn` is always usable.", "why": "It can contain no content blocks, and a refusal is also a successful response.", "fix": "Branch on `stop_reason`, and guard `end_turn` with an empty-content check."},
+  {"trap": "Schema-valid output is correct output.", "why": "A schema guarantees shape; a `confidence: 0.92` field is still model output.", "fix": "Check claims against sources with quotes, citations or best-of-N."},
+  {"trap": "Retry an empty `end_turn` by resending the same messages.", "why": "Claude already decided it is done, so you get the same empty answer.", "fix": "Fix message structure first, then add a continuation prompt in a new user message."},
+  {"trap": "Keep partial text from a mid-stream refusal.", "why": "It is incomplete output from a declined request.", "fix": "Discard it and retry on a fallback model."}
+ ],
+ "tips": [
+  "Questions contrast prompt-only JSON with `output_config.format` or `strict: true`; the guarantee comes from constrained decoding, not wording.",
+  "Expect stop_reason handling scenarios: `max_tokens` with a cut-off `tool_use` means raise `max_tokens` and retry; `end_turn` is the only safe-to-process value.",
+  "Verification scenarios want a grounding technique (quotes checkable by code), not a confidence field."
+ ]
+}

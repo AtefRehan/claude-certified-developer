@@ -1,0 +1,40 @@
+{
+ "code": "2.6",
+ "summary": "The theme is **pin versus pointer**. A pin (a snapshot model ID, an exact plugin version, a numbered prompt version) behaves the same until you change it; a pointer (an alias, version range or unscoped default) resolves to whatever is current.\n\nCLAUDE.md files at managed, user (`~/.claude/CLAUDE.md`), project and local (`CLAUDE.local.md`) scopes all load and add up; they do not override each other, and contradictions may be followed either way. `AGENTS.md` is only a fallback when no CLAUDE.md, `.claude/CLAUDE.md` or `CLAUDE.local.md` exists, unless you add `@AGENTS.md`. Path-scoped rules in `.claude/rules/` use a `paths` frontmatter. By contrast, `settings.json` resolves key by key: managed, command line, `settings.local.json`, `settings.json`, then user. Only managed settings can enforce `permissions.deny`, `sandbox.enabled` and similar.\n\nModel IDs are pins; Claude Code aliases such as `opus` and `sonnet` drift. Startup model order: `--model`, `ANTHROPIC_MODEL`, a settings `model`, then the organization default. Prompts need the same discipline: each `agents.update` creates an **immutable version**, and `sessions.create` with an object `{\"type\": \"agent\", \"id\", \"version\"}` pins it. Plugin dependencies use semver ranges, with `=2.1.0` as an exact pin.",
+ "decisions": [
+  ["Repo has `AGENTS.md` at root and `.claude/CLAUDE.md`; what loads?", "Only the CLAUDE.md files; AGENTS.md is a fallback skipped when any CLAUDE.md variant exists. Add `@AGENTS.md` in CLAUDE.md to get both."],
+  ["A long CLAUDE.md has API conventions for `src/api/` only.", "Move them to a `.claude/rules/` file with a `paths` list so they load only when matching files are touched."],
+  ["Splitting a long CLAUDE.md with `@path` imports to save context.", "It does not save context; imported files load at launch too. Use path-scoped rules instead."],
+  ["Rule 'never push to main' must really hold for every developer.", "Both: an instruction in the managed CLAUDE.md and a `permissions.deny` rule in managed settings, since only managed settings are unoverridable."],
+  ["Two environments must run exactly the same model.", "Use a full model ID (a pin), not an alias like `sonnet`."],
+  ["Keep using an alias but freeze what it resolves to.", "Set `ANTHROPIC_DEFAULT_OPUS_MODEL` (or SONNET, HAIKU, FABLE) to a full ID."],
+  ["Production must not pick up an unreviewed prompt change from Managed Agents.", "Pass `{\"type\": \"agent\", \"id\": ..., \"version\": ...}` to `sessions.create`, not the bare ID; promotion is a reviewed version-number change."],
+  ["New prompt version v2 regresses on the labelled test set.", "Point callers back to version 1; no deploy is needed because versions are immutable."],
+  ["Admin sets `availableModels` without `enforceAvailableModels`; developer opens a fresh session.", "It starts on the account-type default; the allowlist alone does not constrain Default."],
+  ["You tested one plugin dependency build and want auto-update to leave it alone.", "Pin exactly with `version: \"=2.1.0\"`; use caret or tilde ranges when you want fixes to arrive."]
+ ],
+ "terms": [
+  ["Order of settings precedence, strongest first?", "Managed, command-line (`--settings`), `.claude/settings.local.json`, `.claude/settings.json`, `~/.claude/settings.json`."],
+  ["Do CLAUDE.md scopes override each other?", "No; they all load and add up."],
+  ["When does a subdirectory's CLAUDE.md load?", "Later, when Claude reads a file in that subdirectory; files in the working directory and above load at launch."],
+  ["What does `claudeMdExcludes` do?", "Lists glob patterns of CLAUDE.md files to skip, such as another team's in a monorepo."],
+  ["Order in which the starting model is chosen?", "`--model` flag, `ANTHROPIC_MODEL`, a `model` in any settings file, then organization default."],
+  ["Model ID formats for sonnet-4-6 and dated 4-5 across providers?", "Dateless `claude-sonnet-4-6` (API, Google), `anthropic.claude-sonnet-4-6` (Bedrock); dated `claude-haiku-4-5@20251001` on Google Cloud."],
+  ["Is `default` a model alias?", "No; it clears any override."],
+  ["What does each Managed Agents `agents.update` create?", "A new immutable version; `sessions.create` can pin one."],
+  ["How does a bare agent ID string differ from an object with `version`?", "Bare ID gets the latest version (pointer); the object pins one exact version."],
+  ["Which tag does Claude Code install for a plugin dependency range?", "The highest git tag satisfying the range; `claude plugin tag --push` creates tags."]
+ ],
+ "traps": [
+  {"trap": "The project CLAUDE.md overrides the user CLAUDE.md like settings do.", "why": "CLAUDE.md scopes add together rather than override.", "fix": "Review all scopes together; contradictions let Claude follow either."},
+  {"trap": "A pinned model ID guarantees identical behaviour forever.", "why": "A pin fixes the weights, but serving infrastructure can change; each ID also has its own retirement schedule.", "fix": "If a pinned ID behaves differently, suspect an infrastructure update first."},
+  {"trap": "A model ID copied from one provider works on another.", "why": "ID format depends on the provider, such as the Bedrock prefix or Google `@` date.", "fix": "Use the provider's own form of the ID."},
+  {"trap": "A local `allow` rule outranks a managed or project `ask`.", "why": "`permissions.allow` merges across scopes and your allow does not outrank an ask from project or managed.", "fix": "Only managed settings are unoverridable; use managed `deny` for hard blocks."},
+  {"trap": "Production callers can pass the bare agent ID because agents.update is reviewed.", "why": "Nothing gates `agents.update`; any workspace key can call it and bare IDs get the newest version.", "fix": "Always pass an explicit version and review that number in config."},
+  {"trap": "Project `settings.json` values all apply the moment a repo is cloned.", "why": "`permissions.allow`, `extraKnownMarketplaces` and most `env` wait for folder trust; `defaultMode: bypassPermissions` never applies from project or local.", "fix": "`deny` and `ask` apply immediately; bypass mode must come from user or managed settings."}
+ ],
+ "tips": [
+  "Expect pin-versus-pointer sorting: dated or 4.6-and-later IDs are pins; API short aliases, `opus`/`sonnet`, ranges and bare agent IDs are pointers.",
+  "Precedence questions put managed at the top and ask what a lower scope can or cannot override."
+ ]
+}

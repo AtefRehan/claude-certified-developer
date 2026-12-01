@@ -1,0 +1,40 @@
+{
+ "code": "5.1",
+ "summary": "A language model reads and writes **tokens**, not words. For English a Claude token covers about 3.5 characters. Tokens measure the context window, cap output through `max_tokens`, and drive billing. The model generates one token at a time, choosing what tends to follow, so output can be fluent and false. Precise claims such as statistics, URLs and quotes need checking first.\n\nThe **context window** is working memory for one request. It holds the system prompt, all messages, tool definitions and the generated output, including thinking. Current flagship models (Opus 5.5, Opus 4.8, Sonnet 5.5, Sonnet 4.6) have 1M tokens; Sonnet 4.5 and Haiku 4.5 have 200k. Larger input degrades recall, called context rot. Examples in a prompt steer output only while they are in the window; the Claude API offers no fine-tuning.\n\n**Sampling** picks among likely next tokens, controlled by `temperature` (default 1.0, range 0.0 to 1.0), `top_k` and `top_p`. Temperature 0 never guaranteed identical output, and on Claude 5 models any non-default value returns a 400. This **non-determinism** holds on third-party clouds too, so validate structure and meaning, run evals more than once, and store the response you acted on. Thinking also varies: adaptive thinking changes token usage per run. Extended thinking with `budget_tokens` is manual, adaptive is automatic, `display: omitted` hides but still bills thinking, `output_config.effort` sets token spend, and fast mode speeds output.",
+ "decisions": [
+  ["A PM estimates a 7,000-character English document at 7,000 tokens", "Use about 3.5 characters per token, so roughly 2,000 tokens. The ratio varies by language."],
+  ["A polished literature summary needs review; what to verify first", "Precise claims: author names, statistics, URLs and quotes. Fabrication concentrates there, not in fluency or structure."],
+  ["A 700,000-token contract must go in one request", "Use a 1M-window model such as Opus 4.8; Sonnet 4.5 and Haiku 4.5 only have 200k."],
+  ["Team removes few-shot examples from later requests because the model has learned them", "The benefit disappears. Examples work only through the context window per request; no weights change."],
+  ["Nightly regression test diffs Claude's reply against a stored copy and fails", "Validate structure and required fields, not exact text. Non-determinism holds on any provider, and temperature 0 does not fix it."],
+  ["Autonomous coding agent running 30+ minutes with a token budget in the millions", "Start at xhigh effort, designed for long-horizon agentic and coding work."],
+  ["Adaptive-thinking FAQ bot reasons at length over trivial questions", "Add system-prompt guidance to answer directly unless thinking meaningfully helps. Do not use budget_tokens or omitted display."],
+  ["Streaming Opus refactor assistant must finish long outputs faster, same model, premium acceptable", "Enable fast mode with `speed: \"fast\"` and the beta header; it raises output tokens per second."],
+  ["Sonnet 5 lookup queries need reasoning off completely", "Pass thinking type `disabled` explicitly; omitting thinking leaves adaptive thinking on."]
+ ],
+ "terms": [
+  ["Roughly how many characters is one Claude token for English?", "About 3.5 characters."],
+  ["What does the context window include?", "System prompt, messages, tool definitions, tool results, images, documents and the generated output including thinking."],
+  ["Which models have a 1M window versus 200k?", "1M: Opus 5.5, Opus 4.8, Sonnet 5.5, Sonnet 4.6 and other current flagships. 200k: Sonnet 4.5, Haiku 4.5, older models."],
+  ["What is context rot?", "Accuracy and recall degrade as the token count in the window grows."],
+  ["What are the temperature default and range?", "Default 1.0, range 0.0 to 1.0."],
+  ["What does top_p control?", "Nucleus sampling: cuts options off by cumulative probability; top_k cuts by count of most likely tokens."],
+  ["What happens to non-default temperature, top_p or top_k on Claude 5 models and Opus 4.7?", "A 400 error."],
+  ["Which parameter sets effort and what is the default?", "`output_config.effort`; most models default to `high`, Opus 5.5 to `medium`."],
+  ["What does display \"omitted\" change?", "Returns an empty thinking field and speeds the first text token when streaming, but thinking is still billed."],
+  ["Fast mode speed and opt-in?", "Up to 2.5x output tokens per second on Opus 5.5, 5 and 4.8; `speed: \"fast\"` plus beta header `fast-mode-2026-02-01`."]
+ ],
+ "traps": [
+  {"trap": "Temperature 0 makes Claude deterministic.", "why": "Identical inputs can still give different outputs across API calls, on any provider.", "fix": "Design for variation: validate structure and meaning, not byte equality."},
+  {"trap": "Moving to a third-party cloud provider gives repeatable output.", "why": "Non-determinism comes from per-token sampling, not the host.", "fix": "Same validation approach applies on first-party and cloud providers."},
+  {"trap": "Few-shot examples teach the model permanently.", "why": "Examples only sit in the context window for that request; the API does not offer fine-tuning.", "fix": "Carry the examples on every request, and keep them diverse."},
+  {"trap": "Cached prefixes and tool definitions do not count toward the context window.", "why": "Caching changes price, not occupancy; every part of the request and the output counts.", "fix": "Count system, messages, tools and output against the window."},
+  {"trap": "Setting display to omitted cuts thinking cost.", "why": "Thinking is still generated and billed as output; only the text is hidden.", "fix": "Omitted lowers latency to first text token; use effort to control cost."},
+  {"trap": "Fast mode is a smaller, faster model or lowers time to first token.", "why": "It runs the same weights on faster inference and raises output tokens per second at premium price.", "fix": "Use it for long streamed generations; use effort to cut cost."}
+ ],
+ "tips": [
+  "Expect scenario questions where a plausible fix (temperature 0, keeping examples out, switching providers) is wrong because of non-determinism or per-request context.",
+  "Numbers get tested: 3.5 characters per token, 1M versus 200k windows, temperature range 0.0 to 1.0, fast mode 2.5x.",
+  "Thinking questions hinge on which model accepts which mode and what omitted display does and does not save."
+ ]
+}

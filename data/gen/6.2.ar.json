@@ -1,0 +1,155 @@
+{
+ "code": "6.2",
+ "summary": "الـ Prompt engineering هو إنك تكتب وتعدّل النص اللي بتبعته لـ Claude لحد ما الـ output يطابق معاييرك. الفكرة الأساسية هي الـ **explicit, separated prompt**: قول بالظبط عايز إيه وليه، وحط كل نوع محتوى في مكانه المتعنون. Claude مابيخمنش طموحات إنت ماقلتهاش، فحدد النطاق والقيود والجمهور والشكل، واستخدم خطوات مرقمة لما الترتيب يهم، وادّي السبب ورا القاعدة. اعتبر الـ prompt الأول مسودة وحسّنه، تغيير واحد في المرة، على الحالات اللي بتفشل.\n\nالـ **Examples** بتوجّه الشكل والنبرة: zero-shot أو one-shot أو few-shot. ابدأ بواحد وزوّد بس لو الـ output لسه غلط. الأمثلة الكويسة تبقى relevant ومتنوعة ومتغلفة بـ `<example>` جوه `<examples>`. حط الـ role والقواعد الثابتة في حقل `system` والمهمة في الـ user turn. للمدخلات الطويلة (20k+ token) حط المستندات الأول والسؤال في الآخر، وغلّف كل واحد بـ `<document index=\"n\">` مع `<source>`، واطلب `<quotes>` قبل المهمة. محتوى الطرف الثالث يتحط في بلوكات `tool_result`، لكن تعليماتك إنت لأ. بالنسبة للشكل، استخدم شكل محدد أو template أو XML tag؛ الـ prefill مش مدعوم من Claude 4.6. غلّف المدخلات غير الموثوقة في tags بأسماء واضحة، أو الأحسن تعمل لها JSON-encode.",
+ "decisions": [
+  [
+   "طلب بسيط زي \"Create an analytics dashboard\" بيرجّع نتيجة minimal؛ والفريق عايز نتيجة غنية من أول مرة.",
+   "حدد النطاق صراحة (أكبر عدد من الـ features والـ interactions المناسبة، وعدّي الأساسيات). Claude مابيستنتجش نطاق أعلى من اللي قلته."
+  ],
+  [
+   "voice app بتقول \"NEVER use ellipses\" ومع كده الـ ellipses لسه بتظهر.",
+   "اشرح السبب (محرك text-to-speech مش بيعرف ينطقها). ساعتها Claude هيطبق الهدف، حتى على الرموز المشابهة؛ تكرار القاعدة مش هيفيد."
+  ],
+  [
+   "classifier بيفشل في مجموعة مدخلات ملتبسة، والفريق عنده الـ outputs المثالية.",
+   "ضيف الحالات دي كأمثلة متنوعة في `<example>` tags، وبعدين أعد تشغيل الـ eval. الأمثلة بتلقط أنماط دقيقة التعليمات ماقدرتش توصلها."
+  ],
+  [
+   "شكل الـ output مش ثابت عبر أمثلة الـ multishot.",
+   "غلّف كل مثال في `<example>` جوه `<examples>`، وخليهم متنوعين ومناسبين، واستخدم تلاتة لخمسة بيحاكوا الاستخدام الحقيقي."
+  ],
+  [
+   "Claude بينسب معلومة لملف مصدر غلط في prompt فيه مستندات طويلة.",
+   "غلّف كل مستند في `<document index=\"n\">` مع `<source>` subtag عشان Claude يلاقي حد يسند عليه النسب."
+  ],
+  [
+   "agent محتاج يقول لـ Claude يستخدم نتيجة tool إزاي.",
+   "حط التعليمة في user turn بعد الـ `tool_result`؛ Claude بيعتبر محتوى الـ tool-result غير موثوق وممكن يتجاهل أو يبلّغ عن التوجيهات اللي فيه."
+  ],
+  [
+   "نفس إرشادات النبرة والـ role بتتبعت مع كل request مع نص متغير.",
+   "حط الإرشادات الثابتة في الـ system prompt، ونص الـ request المحدد بس في رسالة الـ user."
+  ],
+  [
+   "prompt غلّف جسم الإيميل بـ tags؛ إزاي نقوّي الحد أكتر؟",
+   "اعمل JSON-encode لجسم الإيميل كـ string field؛ الـ escaping بيمنع الـ payload إنه يقفل الـ tag أو الـ quote."
+  ],
+  [
+   "الـ output المتحلل محتاج إجابة JSON صافية على موديل بيرفض الـ prefill.",
+   "حطها في التعليمة: \"Output only valid JSON with no preamble. Begin your response with an opening brace.\""
+  ],
+  [
+   "اتعملت تغييرات كتير في الـ prompt مرة واحدة والـ score اتحرك.",
+   "غيّر حاجة واحدة في المرة وأعد تشغيل الحالات الفاشلة عشان كل تحسن أو تراجع يتنسب لتعديل واحد."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه الفرق بين zero-shot وone-shot وfew-shot prompts؟",
+   "الـ Zero-shot مفيهوش أمثلة، والـ one-shot فيه مثال واحد، والـ few-shot (multishot) فيه كذا مثال."
+  ],
+  [
+   "إيه الخصائص التلاتة للأمثلة الكويسة؟",
+   "Relevant ومتنوعة ومنظمة (في `<example>` tags جوه `<examples>`)."
+  ],
+  [
+   "المستندات الطويلة تتحط فين بالنسبة للسؤال؟",
+   "المستندات الأول والسؤال في الآخر (للمدخلات 20k+ token)؛ ده بيحسّن الأداء على كل الموديلات."
+  ],
+  [
+   "إيه الـ tags اللي بتغلف مستندات متعددة؟",
+   "الـ parent هو `<documents>`، وكل `<document index=\"n\">` فيه `<document_content>` و`<source>` subtag."
+  ],
+  [
+   "الـ grounding بطريقة \"quote first\" بيعمل إيه؟",
+   "Claude بيستخرج المقاطع المهمة في `<quotes>` tags، وبعدين يعمل المهمة بناءً على الاقتباسات دي."
+  ],
+  [
+   "من أنهي موديلات الـ prefill على آخر assistant turn مش مدعوم؟",
+   "موديلات Claude 4.6 وClaude Mythos Preview وما بعدهم."
+  ],
+  [
+   "الـ prefill بـ `{` بيعمل إيه، و`The answer is (` مع `max_tokens` 1؟",
+   "`{` بيتخطى المقدمة؛ والتاني بيرجّع حرف اختيار واحد بس."
+  ],
+  [
+   "هل طلب شكل معين في الـ prompt بيضمنه؟",
+   "لأ. بيخلي الـ output أثبت؛ وفرض الـ schema ميزة منفصلة في الـ API."
+  ],
+  [
+   "يعني إيه iterative refinement؟",
+   "شغّل الـ prompt، شوف الـ output ناقص فين، وعدّل؛ وكمان ممكن تبعت الرد لـ prompt تاني بيراجعه أو يوسّعه."
+  ],
+  [
+   "رسالة system في نص المحادثة سلطتها إيه؟",
+   "نفس سلطة حقل `system` اللي فوق؛ مناسبة للتعليمات اللي تهم في آخر المحادثة بس."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "كتابة القاعدة بحروف كبيرة أو تكرارها بيخلي Claude يلتزم بيها أكتر.",
+   "why": "الأمر المجرد مابيدّيش هدف يعمّم منه.",
+   "fix": "ادّي السبب ورا القاعدة عشان Claude يفهم الهدف."
+  },
+  {
+   "trap": "حط أكبر عدد ممكن من أمثلة شبه بعض عشان الثبات.",
+   "why": "Claude بينسخ صدف الأمثلة، زي البدايات أو الأطوال المتشابهة.",
+   "fix": "استخدم أمثلة متنوعة ومناسبة بتغطي الحالات الحدية، ومتغلفة في `<example>` tags."
+  },
+  {
+   "trap": "تعليمات استخدام بيانات الـ tool مكانها جوه الـ tool_result.",
+   "why": "محتوى الـ tool-result بيتعامل كبيانات غير موثوقة وممكن يتجاهل أو يتبلّغ عنه.",
+   "fix": "ابعت تعليماتك في user turn بعد الـ `tool_result`."
+  },
+  {
+   "trap": "تغليف النص غير الموثوق بـ tags بيقفله تمامًا.",
+   "why": "المهاجم اللي يعرف اسم الـ tag يقدر يكتب الـ closing tag ويهرب.",
+   "fix": "اعمل JSON-encode لـ strings الطرف الثالث عشان الحد يبقى واضح."
+  },
+  {
+   "trap": "اعمل prefill لـ assistant turn عشان تجبر JSON على أي موديل.",
+   "why": "الـ Prefill مش مدعوم من Claude 4.6 وMythos Preview.",
+   "fix": "حط متطلب الشكل في التعليمة بدل كده."
+  },
+  {
+   "trap": "قول لـ Claude إيه اللي ماينفعش يعمله (\"do not use markdown\").",
+   "why": "صيغة التجنب أضعف من إنك تقول السلوك المطلوب.",
+   "fix": "قول اعمل إيه (\"write in smoothly flowing prose paragraphs\")."
+  }
+ ],
+ "tips": [
+  "السيناريوهات اللي فيها output ناقص أو بسيط غالبًا عايزة تعليمة صريحة ومحددة مع السبب، مش حروف كبيرة ولا temperature ولا نقل الـ system prompt.",
+  "في أسئلة المستندات الطويلة، الإجابة هي المستندات فوق، ومعليّمة بالـ source، والاقتباسات تتستخرج قبل التحليل.",
+  "استنى التقسيم ثابت مقابل متغير: الـ role والقواعد الثابتة في `system`، ونص كل request في رسالة الـ user."
+ ],
+ "kc": [
+  [
+   "Explicit, separated prompt (الـ prompt الصريح والمفصول)",
+   "Claude بيشتغل أحسن مع prompt بيقول بالظبط عايز إيه وليه، وبيحط كل نوع محتوى (تعليمات، أمثلة، مستندات، مدخلات غير موثوقة) في مكانه المتعنون. تقريبًا كل تقنية في الصفحة دي بتطبق الفكرة الواحدة دي."
+  ]
+ ],
+ "obj": [
+  "اكتب تعليمة صريحة بتقول عايز إيه وليه، واستخدم خطوات مرقمة لما الترتيب يهم",
+  "اعتبر أول prompt مسودة: اختبره، وبعدين ارجّع رد لـ Claude في follow-up prompt بيطلب منه يراجعه أو يوسّعه",
+  "قرر بين zero- وone- وfew-shot prompting، واكتب أمثلة relevant ومتنوعة ومعليّمة بـ tags",
+  "قرر إيه اللي يروح في الـ system prompt والـ user turn ونتايج الـ tools، ورتب المستندات الطويلة قبل السؤال",
+  "خد شكل output ثابت من الـ templates والـ XML tags وإرشادات على طريقة prefill، ومنها على الموديلات اللي بترفض الـ prefill",
+  "غلّف المدخلات غير الموثوقة وعنونها عشان الـ prompt يفضلها منفصلة عن تعليماتك",
+  "حسّن الـ prompt تغيير واحد في المرة على حالات eval بتفشل"
+ ],
+ "kc_en": [
+  [
+   "Explicit, separated prompt ",
+   "Claude does best with a prompt that says exactly what you want and why, and that puts each kind of content (instructions, examples, documents, untrusted input) in its own labelled place. Almost every technique on this page applies that one idea."
+  ]
+ ],
+ "obj_en": [
+  "Write an explicit instruction that says what you want and why, and use numbered steps when order matters",
+  "Treat a first prompt as a draft: test it, then feed a response back to Claude in a follow-up prompt that asks it to verify or expand it",
+  "Decide between zero-, one- and few-shot prompting, and write examples that are relevant, varied and tagged",
+  "Decide what goes in the system prompt, the user turn and tool results, and lay out long documents before the query",
+  "Get consistent output format from templates, XML tags and prefill-style guidance, including on models that reject prefill",
+  "Wrap and label untrusted input so the prompt keeps it apart from your instructions",
+  "Refine a prompt one change at a time against failing eval cases"
+ ]
+}

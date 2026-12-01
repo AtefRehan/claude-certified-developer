@@ -1,0 +1,40 @@
+{
+"code": "7.4",
+"summary": "A static **API key** (`sk-ant-api...`) is sent as a bearer token. Its type is set by the Linked account field in the Console. Personal and service account keys are **identity-backed**: they act as a managed user or service account and stop working when that identity is removed. The legacy workspace key has no owner and outlives its creator. Admin API keys (`sk-ant-admin01-...`) manage the organization, not models. Read the status first: `401 authentication_error` means fix the credential (unknown, archived or expired); `403` means the level or scope is wrong.\n\nA workspace-scoped key needs no workspace ID; an unscoped key must send `anthropic-workspace-id`, or it gets `400`. A valid ID the identity cannot reach returns `404`. Expiration is fixed at creation, so changing it means a new key, and rotation creates the new key before retiring the old. Store keys in a secrets manager, not in code. For leaks, scan, then **disable** (reversible) or delete (permanent) and set spend limits.\n\n**Workload Identity Federation** replaces static keys: a workload presents an OIDC JWT, and a federation issuer, rule and service account together yield a short-lived `sk-ant-oat01-...` token. The SDK uses the first credential source it finds and does not merge sources.",
+"decisions": [
+["CI jobs and production services need to call Claude. Which key type?", "A service account key (or federation), created by an org admin, so the workload has its own identity. A personal key shared with a team breaks when that person leaves."],
+["A departed engineer's pipeline still works months later. Why?", "It uses a legacy workspace key, which has no owner and keeps working after its creator leaves. Prefer identity-backed keys for new integrations."],
+["The API returns 401 versus 403. Which fix?", "401 `authentication_error`: fix the credential (unknown, archived or expired key). 403: the caller is authenticated but lacks the level or scope, so fix permissions."],
+["A key with no workspace scope sends no `anthropic-workspace-id` header.", "The API returns `400 invalid_request_error`. A well-formed ID the identity cannot access returns `404 not_found_error`."],
+["A 30-day key must now last 90 days.", "Expiration cannot be changed. Create a new key with the longer expiration and rotate to it."],
+["You are unsure whether a key leaked and want to be able to reverse the action.", "Use Disable: status becomes inactive and Re-enable restores it. Delete is permanent (archived)."],
+["An auditor wants to know which keys near expiry across workspaces.", "Call the Admin API List API Keys with an Admin API key and inspect each key's `expires_at` (null means no expiration)."],
+["Production runs on Kubernetes or AWS and you want no long-lived secret to leak.", "Use Workload Identity Federation: exchange the platform's OIDC JWT for a short-lived token bound to a service account."],
+["A key is committed to a public GitHub repository.", "Anthropic is notified via GitHub secret scanning, deactivates the key automatically and emails the user; still rotate and review usage."]
+],
+"terms": [
+["What prefix does an Admin API key carry?", "`sk-ant-admin01-...`, created only by admins under Settings → Admin keys."],
+["What header carries the key?", "`Authorization: Bearer <key>`; the older `x-api-key` header is still accepted."],
+["Expiration presets in the Console?", "3 hours, 1 day, 7 days, 30 days, custom, or Never (an org max policy removes Never)."],
+["When does Anthropic email before expiry?", "7 days ahead for keys with lifetime of at least 14 days; 1 day ahead for lifetime of at least 7 days."],
+["Which key states can only be deleted?", "An expired key; it returns 401 and cannot return."],
+["What is the federation rule's token lifetime range?", "`token_lifetime_seconds` between 60 and 86400; default OAuth scope `workspace:developer`."],
+["Identifier prefixes for service account, issuer, rule?", "`svac_...`, `fdis_...`, `fdrl_...`."],
+["Which endpoint does the SDK use for the JWT exchange?", "`POST /v1/oauth/token` with the RFC 7523 jwt-bearer grant; returns `sk-ant-oat01-...`."],
+["Which environment variables turn on federation?", "`ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_IDENTITY_TOKEN_FILE`; `ANTHROPIC_WORKSPACE_ID` does not count toward the check."],
+["Which workspace are service accounts members of by default?", "The Default Workspace; others must be added explicitly."]
+],
+"traps": [
+{"trap": "Removing an engineer from the org disables all their keys.", "why": "Legacy workspace keys have no owner.", "fix": "Only identity-backed keys die with the identity; workspace keys survive."},
+{"trap": "You can extend a key's expiration in the Console or via the Admin API.", "why": "Expiration is set once at creation.", "fix": "Create a new key and rotate to it, creating the new before retiring the old."},
+{"trap": "A 404 on the workspace header means a typo in the ID.", "why": "The API returns the same 404 for a nonexistent workspace and one the identity cannot access.", "fix": "A 404 usually points to missing workspace membership."},
+{"trap": "An Admin API key can call the service-account and federation endpoints.", "why": "Those endpoints accept only an `org:admin` OAuth token.", "fix": "Admin API keys have full access only to endpoints that accept them."},
+{"trap": "A missing federation variable gives a warning and a fallback.", "why": "The SDK skips federation silently if a required variable is absent and uses the first credential found, never merging.", "fix": "Stale credentials can decide your identity; check all four required variables."},
+{"trap": "A single-workspace personal key from an admin's laptop works on Admin API endpoints.", "why": "The Admin API accepts personal or service account keys only when not scoped to a specific workspace.", "fix": "Use an unscoped key or an Admin API key."}
+],
+"tips": [
+"Status-code questions: 401 means credential problem, 403 means level or scope, 400 means missing workspace header, 404 means inaccessible workspace.",
+"Expect rotation and leak-response ordering questions: new key first, old key last; disable is reversible, delete is not.",
+"Federation questions test the three resources (service account, issuer, rule) and that the rule decides access via all matchers."
+]
+}

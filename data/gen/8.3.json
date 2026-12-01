@@ -1,0 +1,40 @@
+{
+"code": "8.3",
+"summary": "There are four ways to extend Claude, and picking the wrong one costs either code you did not need or context you did not need to spend. **Tools and MCP servers** give Claude something to call; **skills** give it something to read and follow. Start with built-in tools. Server tools (`web_search`, `web_fetch`, `code_execution`) run on Anthropic's infrastructure, while Anthropic-schema client tools (`bash`, `text_editor`) have a trained-in schema but your application still runs each call and returns the `tool_result`. Claude Code and the Agent SDK also ship `Read`, `Edit`, `Write`, `Bash`, `Grep` and `Glob`.\n\nWrite a **custom tool** only for a domain action the agent repeats often that nothing existing expresses cleanly; in the Agent SDK it is registered via an in-process MCP server. Use **MCP** to reach an external system. A **skill** is a directory with a `SKILL.md`; only `name` (max 64 chars, lowercase letters, numbers, hyphens) and `description` (max 1024) are required. With **progressive disclosure**, only the name and description sit in the system prompt (about 100 tokens) until a request matches. The strongest setups combine MCP for the connection with a skill for the know-how. Package a setup for reuse as a plugin.",
+"decisions": [
+["A one-off refactor needs file reads, shell commands and code search.", "Use the built-in tools (Read, Edit, Bash, Grep, Glob); no new code is needed."],
+["The team keeps pasting the same multi-step deployment checklist into chat.", "Capture it as a skill, invoked with a slash command such as `/deploy`. CLAUDE.md is for always-on conventions, not workflows."],
+["Claude must post release notes to Slack and a maintained Slack MCP server exists.", "Connect the existing MCP server to reuse its tools and authentication; do not write a custom tool from scratch."],
+["Support agent must read balances from a proprietary ledger behind an internal REST gateway with no MCP server.", "Define a custom tool that calls the gateway and register it through an in-process MCP server."],
+["Claude can reach the database but ignores the team's schema conventions and join patterns.", "Add a skill documenting the schema and query patterns. MCP provides the connection, the skill provides the know-how."],
+["An agent wired to thousands of MCP tools burns context before seeing the request.", "Use tool search so Claude loads tools on demand instead of all upfront."],
+["You keep copying data out of a browser tab Claude cannot see.", "Connect that system as an MCP server."],
+["A second repository needs the same setup of skills, tools and MCP.", "Package it as a plugin, the way these features are bundled and distributed."],
+["Claude has several similar PR tools and picks the wrong one.", "Consolidate into one tool with an `action` parameter to reduce ambiguity."]
+],
+"terms": [
+["Which Anthropic tools run on Anthropic's infrastructure?", "Server tools: `web_search`, `web_fetch`, `code_execution`, `tool_search`."],
+["Which Anthropic-schema tools still run in your app?", "`bash` and `text_editor`: Anthropic wrote the schema, your application runs the call and returns the `tool_result`."],
+["What does a skill directory contain?", "A `SKILL.md` with instructions and metadata, plus optional scripts, templates and reference files."],
+["Required skill frontmatter fields and limits?", "`name` (max 64 chars, lowercase letters, numbers, hyphens) and `description` (max 1024 chars)."],
+["Which field decides whether a skill triggers?", "`description`; it must say what the skill does and when to use it."],
+["What is in context at startup for a skill?", "Only its name and description (about 100 tokens) until a request matches."],
+["Where do Claude Code skills live?", "`~/.claude/skills/` (personal) and `.claude/skills/` (project); no upload step."],
+["What do skill scripts add to context?", "Only their output, never their code."],
+["How do you restrict built-ins in the SDK?", "Pass a `tools` array listing only the built-ins you want; enable by name with `allowed_tools`."],
+["What does a skill need on the Claude API?", "The code execution tool, since skills run in its container."]
+],
+"traps": [
+{"trap": "A built-in tool like `bash` is executed by Anthropic.", "why": "Built-in tells you who designed the tool, not who executes it.", "fix": "Anthropic-schema client tools run in your application; only server tools run on Anthropic's side."},
+{"trap": "A skill can connect Claude to an external service.", "why": "A skill supplies knowledge and workflows, not a live connection or authentication.", "fix": "Use MCP for connections and a skill for procedures; combine them when needed."},
+{"trap": "Put the deployment checklist in CLAUDE.md.", "why": "CLAUDE.md is always-on conventions; a workflow loads wastefully every session.", "fix": "A skill loads on demand."},
+{"trap": "A short description like \"PDF helper\" is enough for a skill.", "why": "Claude matches requests against the description and it never says when to use it.", "fix": "State what the skill does and when to use it."},
+{"trap": "Loading every MCP tool definition upfront is free.", "why": "Tool definitions count against the context window; thousands of tools cost hundreds of thousands of tokens.", "fix": "A skill costs about 100 tokens until triggered; use tool search for large tool sets."},
+{"trap": "Write a custom tool first for any new capability.", "why": "It adds code you may not need.", "fix": "Order by cost: built-ins, then MCP for external systems, then a skill, then a custom tool for frequent domain actions."}
+],
+"tips": [
+"Scenario questions give a clue: repeated procedure means skill, outside system means MCP, no existing server for an internal API means custom tool via in-process MCP.",
+"Know the execution split: server tools run on Anthropic's side, while `bash` and `text_editor` run in your application.",
+"Skill questions test progressive disclosure: metadata always loaded, body on match, bundled files only when referenced."
+]
+}

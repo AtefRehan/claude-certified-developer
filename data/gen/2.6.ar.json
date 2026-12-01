@@ -1,0 +1,150 @@
+{
+ "code": "2.6",
+ "summary": "الفكرة الأساسية هي **الـ pin مقابل الـ pointer**. الـ pin (snapshot model ID، أو نسخة plugin بالظبط، أو رقم نسخة prompt) بيتصرف زي ما هو لحد ما تغيّره إنت؛ والـ pointer (alias أو version range أو default من غير scope) بيتحلّ لأي حاجة هي الحالية.\n\nملفات CLAUDE.md على scopes الـ managed والـ user (`~/.claude/CLAUDE.md`) والـ project والـ local (`CLAUDE.local.md`) كلها بتتحمّل وبتتجمّع؛ مش بتلغي بعض، والتناقض ممكن يتتبع بأي اتجاه. و`AGENTS.md` هو مجرد fallback لو مفيش CLAUDE.md ولا `.claude/CLAUDE.md` ولا `CLAUDE.local.md`، إلا لو ضفت `@AGENTS.md`. الـ Path-scoped rules في `.claude/rules/` بتستخدم frontmatter اسمه `paths`. وعلى العكس، `settings.json` بيتحلّ key بـ key: managed، بعدين command line، بعدين `settings.local.json`، بعدين `settings.json`، وأخيرًا user. الـ managed settings بس هي اللي تقدر تفرض `permissions.deny` و`sandbox.enabled` وأمثالهم.\n\nالـ Model IDs هي pins؛ لكن aliases بتاعة Claude Code زي `opus` و`sonnet` بتتغير مع الوقت. ترتيب اختيار الـ model عند البدء: `--model`، بعدين `ANTHROPIC_MODEL`، بعدين `model` في الـ settings، بعدين default المؤسسة. والـ prompts محتاجة نفس الانضباط: كل `agents.update` بيعمل **immutable version**، و`sessions.create` مع object بالشكل `{\"type\": \"agent\", \"id\", \"version\"}` بيثبّتها. الـ Plugin dependencies بتستخدم semver ranges، و`=2.1.0` هو الـ pin بالظبط.",
+ "decisions": [
+  [
+   "الـ repo فيه `AGENTS.md` في الجذر و`.claude/CLAUDE.md`؛ إيه اللي بيتحمّل؟",
+   "ملفات CLAUDE.md بس؛ AGENTS.md هو fallback بيتخطّى لو أي نوع من CLAUDE.md موجود. ضيف `@AGENTS.md` في CLAUDE.md عشان تجيب الاتنين."
+  ],
+  [
+   "CLAUDE.md طويل فيه قواعد API خاصة بـ `src/api/` بس.",
+   "انقلها لملف في `.claude/rules/` فيه list اسمها `paths` عشان تتحمّل بس لما ملفات مطابقة تتلمس."
+  ],
+  [
+   "تقسيم CLAUDE.md طويل بـ `@path` imports عشان توفّر context.",
+   "مش بيوفّر context؛ الملفات المستوردة بتتحمّل عند البدء برضه. استخدم path-scoped rules بدل كده."
+  ],
+  [
+   "قاعدة 'never push to main' لازم تتنفذ فعلًا على كل مطوّر.",
+   "الاتنين: تعليمة في CLAUDE.md الـ managed، وقاعدة `permissions.deny` في الـ managed settings، لأن الـ managed settings بس هي اللي مالهاش override."
+  ],
+  [
+   "بيئتين لازم يشغّلوا نفس الـ model بالظبط.",
+   "استخدم full model ID (pin)، مش alias زي `sonnet`."
+  ],
+  [
+   "عايز تفضل تستخدم alias بس تجمّد اللي بيتحلّ ليه.",
+   "اظبط `ANTHROPIC_DEFAULT_OPUS_MODEL` (أو SONNET أو HAIKU أو FABLE) على full ID."
+  ],
+  [
+   "الـ production ماينفعش ياخد تغيير prompt مش متراجع من Managed Agents.",
+   "مرّر `{\"type\": \"agent\", \"id\": ..., \"version\": ...}` لـ `sessions.create`، مش الـ ID لوحده؛ والـ promotion بتبقى تغيير متراجع لرقم النسخة."
+  ],
+  [
+   "نسخة prompt جديدة v2 بتدّي نتايج أسوأ على الـ test set المتعلّم.",
+   "رجّع الـ callers لنسخة 1؛ مفيش deploy مطلوب لأن النسخ immutable."
+  ],
+  [
+   "الـ admin ظبط `availableModels` من غير `enforceAvailableModels`؛ مطوّر فتح session جديدة.",
+   "بتبدأ على default حسب نوع الحساب؛ الـ allowlist لوحدها ما بتقيّدش الـ Default."
+  ],
+  [
+   "اختبرت build معيّن لـ plugin dependency وعايز auto-update يسيبه.",
+   "ثبّته بالظبط بـ `version: \"=2.1.0\"`؛ واستخدم caret أو tilde ranges لما تحب الـ fixes توصل."
+  ]
+ ],
+ "terms": [
+  [
+   "ترتيب أولوية الـ settings، من الأقوى؟",
+   "Managed، وبعدين command-line (`--settings`)، وبعدين `.claude/settings.local.json`، وبعدين `.claude/settings.json`، وبعدين `~/.claude/settings.json`."
+  ],
+  [
+   "هل scopes بتاعة CLAUDE.md بتلغي بعض؟",
+   "لأ؛ كلها بتتحمّل وبتتجمّع."
+  ],
+  [
+   "إمتى CLAUDE.md بتاع subdirectory بيتحمّل؟",
+   "بعدين، لما Claude يقرا ملف في الـ subdirectory ده؛ والملفات في الـ working directory وفوقه بتتحمّل عند البدء."
+  ],
+  [
+   "`claudeMdExcludes` بتعمل إيه؟",
+   "بتحدد glob patterns لملفات CLAUDE.md اللي تتخطّاها، زي بتاع فريق تاني في monorepo."
+  ],
+  [
+   "بأنهي ترتيب بيتختار الـ model اللي بنبدأ بيه؟",
+   "الـ flag `--model`، وبعدين `ANTHROPIC_MODEL`، وبعدين `model` في أي settings file، وبعدين default المؤسسة."
+  ],
+  [
+   "صيغ الـ model ID لـ sonnet-4-6 ولـ 4-5 المؤرخ عبر الـ providers؟",
+   "من غير تاريخ `claude-sonnet-4-6` (API، Google)، و`anthropic.claude-sonnet-4-6` (Bedrock)؛ والمؤرخ `claude-haiku-4-5@20251001` على Google Cloud."
+  ],
+  [
+   "هل `default` ده model alias؟",
+   "لأ؛ ده بيمسح أي override."
+  ],
+  [
+   "كل `agents.update` في Managed Agents بيعمل إيه؟",
+   "نسخة immutable جديدة؛ و`sessions.create` تقدر تثبّت واحدة."
+  ],
+  [
+   "إيه الفرق بين agent ID string لوحده وobject فيه `version`؟",
+   "الـ ID لوحده بيجيب آخر نسخة (pointer)؛ والـ object بيثبّت نسخة واحدة بالظبط."
+  ],
+  [
+   "أنهي tag بيثبّته Claude Code لـ plugin dependency range؟",
+   "أعلى git tag بيحقق الـ range؛ و`claude plugin tag --push` بيعمل الـ tags."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "CLAUDE.md بتاع المشروع بيلغي CLAUDE.md بتاع اليوزر زي الـ settings.",
+   "why": "scopes بتاعة CLAUDE.md بتتجمّع مع بعض ومش بتلغي بعض.",
+   "fix": "راجع كل الـ scopes مع بعض؛ ولو فيه تناقض Claude ممكن يتبع أي واحد."
+  },
+  {
+   "trap": "model ID مثبّت بيضمن سلوك متطابق للأبد.",
+   "why": "الـ pin بيثبّت الـ weights، لكن بنية الـ serving ممكن تتغير؛ وكل ID ليه جدول retirement بتاعه.",
+   "fix": "لو pinned ID اتصرف مختلف، اشك في تحديث الـ infrastructure الأول."
+  },
+  {
+   "trap": "model ID منسوخ من provider بيشتغل على provider تاني.",
+   "why": "صيغة الـ ID بتعتمد على الـ provider، زي prefix بتاع Bedrock أو تاريخ `@` في Google.",
+   "fix": "استخدم صيغة الـ ID الخاصة بالـ provider."
+  },
+  {
+   "trap": "قاعدة `allow` محلية أقوى من `ask` في managed أو project.",
+   "why": "`permissions.allow` بتتدمج عبر الـ scopes والـ allow بتاعك مش بيعلى على ask من project أو managed.",
+   "fix": "الـ managed settings بس هي اللي مالهاش override؛ استخدم managed `deny` للمنع الحاسم."
+  },
+  {
+   "trap": "الـ production callers ممكن يمرّروا agent ID لوحده لأن agents.update متراجع.",
+   "why": "مفيش حاجة بتحمي `agents.update`؛ أي workspace key يقدر ينادي عليه، والـ IDs لوحدها بتجيب آخر نسخة.",
+   "fix": "دايمًا مرّر version صريح وراجع الرقم ده في الـ config."
+  },
+  {
+   "trap": "كل قيم `settings.json` بتاعة المشروع بتتطبق أول ما الـ repo يتعمل clone.",
+   "why": "`permissions.allow` و`extraKnownMarketplaces` ومعظم `env` بيستنوا folder trust؛ و`defaultMode: bypassPermissions` عمره ما بيتطبق من project أو local.",
+   "fix": "`deny` و`ask` بيتطبقوا فورًا؛ وbypass mode لازم ييجي من user أو managed settings."
+  }
+ ],
+ "tips": [
+  "استنى أسئلة فرز pin مقابل pointer: الـ IDs المؤرخة أو من 4.6 وبعدها هي pins؛ والـ API short aliases و`opus`/`sonnet` والـ ranges والـ agent IDs لوحدها هي pointers.",
+  "أسئلة الأولوية بتحط managed فوق وبتسأل إيه اللي scope أقل يقدر أو ما يقدرش يلغيه."
+ ],
+ "kc": [
+  [
+   "الـ Pin مقابل الـ Pointer",
+   "الـ pin بيسمّي حاجة واحدة ثابتة، زي snapshot model ID أو نسخة plugin بالظبط أو رقم نسخة prompt، وبيتصرف بنفس الشكل لحد ما تغيّر الـ configuration بنفسك. أما الـ pointer، زي alias أو version range أو default من غير scope، فبيتحلّ لأي حاجة هي الحالية، فسلوكه ممكن يتغير من غير ما تعدّل إنت أي حاجة."
+  ]
+ ],
+ "obj": [
+  "حط التعليمة في الـ scope الصح في CLAUDE.md وتوقّع إمتى AGENTS.md والـ path-scoped rules بيتحمّلوا",
+  "رتّب scopes بتاعة settings.json حسب الأولوية واختار إيه اللي الـ managed settings بس تقدر تفرضه",
+  "فرّق بين pinned model ID والـ alias، وتتبّع أنهي model بدأت بيه session في Claude Code",
+  "ثبّت نسخة prompt وارفعها وارجع عنها لكل بيئة",
+  "عرّف plugin dependencies بـ version ranges وثبّت dependency بالظبط"
+ ],
+ "kc_en": [
+  [
+   "Pin versus pointer ",
+   "A pin names one fixed thing, such as a snapshot model ID, an exact plugin version or a numbered prompt version, and it behaves the same until you change the configuration yourself. A pointer, such as an alias, a version range or an unscoped default, resolves to whatever is current, so its behaviour can change without any edit on your side."
+  ]
+ ],
+ "obj_en": [
+  "Place an instruction at the right CLAUDE.md scope and predict when AGENTS.md and path-scoped rules load",
+  "Order the settings.json scopes by precedence and pick what only managed settings can enforce",
+  "Tell a pinned model ID from an alias and trace which model a Claude Code session starts on",
+  "Pin, promote and roll back a prompt version per environment",
+  "Declare plugin dependencies with version ranges and pin a dependency exactly"
+ ]
+}

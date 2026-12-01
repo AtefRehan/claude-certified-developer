@@ -1,0 +1,40 @@
+{
+"code": "8.2",
+"summary": "**MCP** has three roles. The **host** (Claude Code or your agent) manages client instances and enforces consent and security; each **client** holds exactly one connection to one server; the **server** exposes three primitives: tools the model can call, resources identified by a `uri`, and prompts that are reusable message templates. Features are negotiated: a server must declare capabilities (for example `tools`, with `listChanged: true` to promise `notifications/tools/list_changed`) before clients can use them.\n\nTools use `tools/list` and `tools/call`; resources use `resources/list` and `resources/read`; prompts use `prompts/list` and `prompts/get`. Bad prompt arguments return `-32602`.\n\nTwo **transports** carry JSON-RPC. **stdio** is for local servers: the client launches a child process and uses stdin/stdout, so the server must never print anything else to stdout (log to stderr). **Streamable HTTP** is for remote servers: one endpoint, every message a POST, answered with JSON or an SSE stream. In Claude Code, a URL means `--transport http`, and a launch command means `--transport stdio` with the command after `--`. In the Agent SDK, servers go in `mcpServers`, and tools must be allowed as `mcp__<server>__<tool>` in `allowedTools`.",
+"decisions": [
+["Vendor docs say to run `npx internal-tools-mcp` locally and give no URL. Which transport?", "`stdio`: a command to run means a local child process speaking MCP over stdin/stdout."],
+["Provider documents a hosted URL `https://analytics.example.com/mcp`.", "Configure `\"type\": \"http\"` (Streamable HTTP) with that URL; `--transport http` in Claude Code."],
+["Server connects but the protocol stream becomes corrupted; the server uses `print`/`console.log`.", "Stdout carries the protocol in stdio. Log to stderr instead."],
+["Auto-approve only the `list_issues` tool of the `github` server in the Agent SDK.", "Add `mcp__github__list_issues` to `allowedTools`; `mcp__github__*` would approve every tool on that server."],
+["The agent configures a server but Claude never calls its tools.", "Configuring a server does not grant permission; add `mcp__<server>__*` (or specific tools) to `allowedTools`."],
+["A prompt is requested with a missing required argument.", "Return `-32602` (Invalid params); internal failures return `-32603`."],
+["A server registers tool handlers but never declares `tools` capability.", "Its tools cannot be invoked: capability negotiation is binding."],
+["A JSON config entry has a `url` but no `type`, and the connection fails.", "Claude Code treats an entry without a type as stdio. Set `type` to `http`, `sse` or `ws`."],
+["You serve project files through a `file:///{path}` resource template.", "Validate every URI and sanitize file paths to prevent directory traversal."]
+],
+"terms": [
+["What are the three MCP server primitives?", "Tools (model-callable), resources (context by URI), prompts (reusable message templates)."],
+["Which methods list and run tools?", "`tools/list` (paginated with a cursor) and `tools/call` with `name` and `arguments`."],
+["Valid tool name rules?", "1-128 characters, case-sensitive, ASCII letters, digits, `_`, `-`, `.`, unique within a server."],
+["What must a server return if it declares an `outputSchema`?", "`structuredContent` that conforms to it."],
+["What does `listChanged: true` promise?", "The server will send `notifications/tools/list_changed` when its tools change, so the client re-fetches."],
+["Error returned when a resource does not exist?", "`-32602` with the URI in `data`."],
+["What status does an accepted POSTed notification get on Streamable HTTP?", "`202 Accepted` with no body."],
+["What must servers do about the `Origin` header, and how should a local server bind?", "Validate it on every connection (respond `403` if invalid) to stop DNS rebinding; bind to `127.0.0.1`, not `0.0.0.0`."],
+["Which Accept header values must a Streamable HTTP client send?", "Both `application/json` and `text/event-stream`."],
+["Valid MCP server names in Claude Code?", "Only letters, numbers, hyphens and underscores."]
+],
+"traps": [
+{"trap": "A server that registers tool handlers is automatically discoverable.", "why": "Features are negotiated through declared capabilities.", "fix": "Declare the `tools` capability (and `listChanged` if the set changes)."},
+{"trap": "A stdio server can print debug output with `console.log`.", "why": "stdout carries JSON-RPC, so stray output corrupts the stream.", "fix": "Write logs to stderr; clients should not treat stderr as an error."},
+{"trap": "Adding a server to `mcpServers` lets the agent use its tools.", "why": "Permission is granted separately.", "fix": "List tools as `mcp__<server>__<tool>` or `mcp__<server>__*` in `allowedTools`."},
+{"trap": "A server can read the whole conversation to be more helpful.", "why": "The design keeps servers isolated; the host keeps the full history.", "fix": "A server receives only the context it needs."},
+{"trap": "A `url` entry in `.mcp.json` works without a `type`.", "why": "An entry without a type is treated as stdio, so it fails.", "fix": "Set `type` explicitly to `http`, `sse` or `ws`."},
+{"trap": "Any client can connect to many servers over one connection.", "why": "Each client holds exactly one connection to one server.", "fix": "The host creates one client instance per server."}
+],
+"tips": [
+"Transport questions hinge on the clue: a command to run means stdio, a URL means HTTP (Streamable HTTP, or sse).",
+"Naming patterns are tested: `mcp__<server>__<tool>` in `allowedTools`, with `*` as a server-wide wildcard.",
+"Expect questions on who owns what: host owns consent and clients, clients are one-to-one, servers only provide primitives."
+]
+}

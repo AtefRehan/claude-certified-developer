@@ -1,0 +1,153 @@
+{
+ "code": "7.4",
+ "summary": "الـ **API key** الثابت (`sk-ant-api...`) بيتبعت كـ bearer token. نوعه بيتحدد من حقل Linked account في الـ Console. المفاتيح الشخصية ومفاتيح الـ service account هي **identity-backed**: بتشتغل كأنها مستخدم أو service account مُدار، وبتقف شغل لو الهوية دي اتشالت. مفتاح الـ workspace القديم (legacy) ملوش مالك وبيعيش أطول من اللي عمله. مفاتيح Admin API (`sk-ant-admin01-...`) بتدير المؤسسة، مش الموديلات. اقرا الـ status الأول: `401 authentication_error` معناها صلّح الـ credential (مجهول أو archived أو منتهي)؛ و`403` معناها المستوى أو النطاق غلط.\n\nالمفتاح المحدد بـ workspace مش محتاج workspace ID؛ أما المفتاح غير المحدد فلازم يبعت `anthropic-workspace-id` وإلا هيطلعله `400`. ID صالح لكن الهوية مش قادرة توصله بيرجّع `404`. تاريخ الانتهاء بيتثبّت وقت الإنشاء، فتغييره معناه مفتاح جديد، والـ rotation بيعمل المفتاح الجديد قبل ما يتقاعد القديم. خزّن المفاتيح في secrets manager، مش في الكود. لو حصل leak، اعمل scan، وبعدين **disable** (ممكن الرجوع فيه) أو delete (نهائي) وحط spend limits.\n\n**Workload Identity Federation** بتحل محل المفاتيح الثابتة: الـ workload بيقدّم OIDC JWT، وفيه federation issuer وrule وservice account مع بعض بيطلّعوا token قصير العمر `sk-ant-oat01-...`. الـ SDK بيستخدم أول مصدر credential يلاقيه ومش بيدمج المصادر.",
+ "decisions": [
+  [
+   "وظايف CI وخدمات الـ production محتاجة تنادي Claude. أنهي نوع مفتاح؟",
+   "مفتاح service account (أو federation)، بيعمله org admin، عشان الـ workload يبقى ليه هوية خاصة. المفتاح الشخصي المتشارك مع الفريق بيبوظ لما الشخص ده يمشي."
+  ],
+  [
+   "pipeline بتاع مهندس سابق لسه شغال بعد شهور. ليه؟",
+   "بيستخدم legacy workspace key، اللي ملوش مالك وبيفضل شغال بعد ما اللي عمله يمشي. فضّل المفاتيح identity-backed للتكاملات الجديدة."
+  ],
+  [
+   "الـ API بيرجّع 401 مقابل 403. إيه الحل لكل واحد؟",
+   "401 `authentication_error`: صلّح الـ credential (مفتاح مجهول أو archived أو منتهي). 403: المنادي متوثّق بس ناقصه المستوى أو النطاق، فصلّح الصلاحيات."
+  ],
+  [
+   "مفتاح من غير workspace scope ومابيبعتش header الـ `anthropic-workspace-id`.",
+   "الـ API بيرجّع `400 invalid_request_error`. أما ID سليم الشكل لكن الهوية مش قادرة توصله فبيرجّع `404 not_found_error`."
+  ],
+  [
+   "مفتاح مدته 30 يوم لازم يبقى 90 يوم.",
+   "تاريخ الانتهاء مينفعش يتغيّر. اعمل مفتاح جديد بمدة أطول واعمل rotate ليه."
+  ],
+  [
+   "مش متأكد لو مفتاح اتسرّب وعايز تقدر ترجّع عن الإجراء.",
+   "استخدم Disable: الحالة بتبقى inactive والـ Re-enable بيرجّعه. الـ Delete نهائي (archived)."
+  ],
+  [
+   "مدقق عايز يعرف أنهي مفاتيح قربت تنتهي عبر الـ workspaces.",
+   "نادي Admin API List API Keys بمفتاح Admin API وافحص `expires_at` لكل مفتاح (null معناها مفيش انتهاء)."
+  ],
+  [
+   "الـ production شغال على Kubernetes أو AWS وعايز مفيش secret طويل العمر يتسرّب.",
+   "استخدم Workload Identity Federation: بدّل الـ OIDC JWT بتاع المنصة بـ token قصير العمر مربوط بـ service account."
+  ],
+  [
+   "مفتاح اتعمله commit في GitHub repository عام.",
+   "Anthropic بتتبلّغ عن طريق GitHub secret scanning، وبتعطّل المفتاح أوتوماتيك وبتبعت إيميل للمستخدم؛ ومع كده لسه اعمل rotate وراجع الاستخدام."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه الـ prefix بتاع مفتاح Admin API؟",
+   "`sk-ant-admin01-...`، بيعمله الـ admins بس من Settings → Admin keys."
+  ],
+  [
+   "أنهي header بيشيل المفتاح؟",
+   "`Authorization: Bearer <key>`؛ والـ header القديم `x-api-key` لسه مقبول."
+  ],
+  [
+   "خيارات الانتهاء الجاهزة في الـ Console؟",
+   "3 ساعات، يوم، 7 أيام، 30 يوم، مخصص، أو Never (سياسة max على المؤسسة بتشيل Never)."
+  ],
+  [
+   "Anthropic بتبعت إيميل قبل الانتهاء إمتى؟",
+   "قبلها بـ 7 أيام للمفاتيح اللي مدتها 14 يوم على الأقل؛ وقبلها بيوم للي مدتها 7 أيام على الأقل."
+  ],
+  [
+   "أنهي حالات المفتاح ماينفعش معاها غير الـ delete؟",
+   "المفتاح المنتهي؛ بيرجّع 401 ومش بيرجع تاني."
+  ],
+  [
+   "إيه مدى token lifetime بتاع federation rule؟",
+   "`token_lifetime_seconds` بين 60 و86400؛ والـ OAuth scope الافتراضي `workspace:developer`."
+  ],
+  [
+   "الـ prefixes بتاعة service account وissuer وrule؟",
+   "`svac_...` و`fdis_...` و`fdrl_...`."
+  ],
+  [
+   "أنهي endpoint بيستخدمه الـ SDK لتبديل الـ JWT؟",
+   "`POST /v1/oauth/token` بـ RFC 7523 jwt-bearer grant؛ وبيرجّع `sk-ant-oat01-...`."
+  ],
+  [
+   "أنهي environment variables بتشغّل الـ federation؟",
+   "`ANTHROPIC_FEDERATION_RULE_ID` و`ANTHROPIC_ORGANIZATION_ID` و`ANTHROPIC_SERVICE_ACCOUNT_ID` و`ANTHROPIC_IDENTITY_TOKEN_FILE`؛ أما `ANTHROPIC_WORKSPACE_ID` فمش بيتحسب في الفحص."
+  ],
+  [
+   "الـ service accounts أعضاء في أنهي workspace افتراضيًا؟",
+   "الـ Default Workspace؛ والباقي لازم يتضاف صراحةً."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "شيل مهندس من المؤسسة بيعطّل كل مفاتيحه.",
+   "why": "مفاتيح الـ workspace القديمة ملهاش مالك.",
+   "fix": "بس المفاتيح identity-backed هي اللي بتموت مع الهوية؛ مفاتيح الـ workspace بتفضل."
+  },
+  {
+   "trap": "تقدر تمدّد انتهاء المفتاح من الـ Console أو عن طريق Admin API.",
+   "why": "تاريخ الانتهاء بيتحدد مرة واحدة وقت الإنشاء.",
+   "fix": "اعمل مفتاح جديد واعمل rotate ليه، بتعمل الجديد قبل ما تتقاعد القديم."
+  },
+  {
+   "trap": "الـ 404 على الـ workspace header معناها غلطة في كتابة الـ ID.",
+   "why": "الـ API بيرجّع نفس الـ 404 لـ workspace مش موجود وللي الهوية مش قادرة توصله.",
+   "fix": "الـ 404 غالبًا بتشاور على إن عضوية الـ workspace ناقصة."
+  },
+  {
+   "trap": "مفتاح Admin API يقدر ينادي endpoints الـ service-account والـ federation.",
+   "why": "الـ endpoints دي بتقبل `org:admin` OAuth token بس.",
+   "fix": "مفاتيح Admin API ليها وصول كامل بس للـ endpoints اللي بتقبلها."
+  },
+  {
+   "trap": "متغيّر federation ناقص بيدّي تحذير وfallback.",
+   "why": "الـ SDK بيتخطى الـ federation بصمت لو متغيّر لازم مش موجود وبيستخدم أول credential يلاقيه، ومش بيدمج أبدًا.",
+   "fix": "credentials قديمة ممكن تحدد هويتك؛ افحص المتغيّرات الأربعة المطلوبة كلها."
+  },
+  {
+   "trap": "مفتاح شخصي لـ workspace واحد من لابتوب admin بيشتغل على endpoints الـ Admin API.",
+   "why": "الـ Admin API بيقبل المفاتيح الشخصية أو بتاعة service account بس لما تكون مش محددة بـ workspace معين.",
+   "fix": "استخدم مفتاح غير محدد النطاق أو مفتاح Admin API."
+  }
+ ],
+ "tips": [
+  "أسئلة الـ status code: 401 يعني مشكلة credential، 403 يعني المستوى أو النطاق، 400 يعني workspace header ناقص، 404 يعني workspace مش متاح.",
+  "استنى أسئلة ترتيب الـ rotation والرد على الـ leak: المفتاح الجديد الأول والقديم آخر حاجة؛ الـ disable ممكن الرجوع فيه والـ delete لأ.",
+  "أسئلة الـ federation بتختبر الموارد التلاتة (service account وissuer وrule) وإن الـ rule هي اللي بتحدد الوصول عن طريق كل الـ matchers."
+ ],
+ "kc": [
+  [
+   "مفتاح API من نوع Identity-backed",
+   "المفتاح الشخصي أو مفتاح الـ service account بيتصرف كمستخدم أو service account مؤسستك بتديره أصلًا، فوصوله بيتبع الهوية دي. لما الهوية تتشال، المفتاح بيقف شغل ومينفعش يعيش أطول من صاحبه."
+  ]
+ ],
+ "obj": [
+  "اختار بين المفتاح الشخصي ومفتاح service account والـ legacy workspace وAdmin API بناءً على هوية مين كل واحد شايلها وإمتى بيقف",
+  "فرّق بين فشل المصادقة (401) وفشل المستوى غير الكافي (403) وصلّح كل واحد",
+  "توقّع الـ API هيرد إزاي لما نطاق workspace بتاع المفتاح وworkspace بتاع الطلب ميتطابقوش",
+  "خزّن المفاتيح وحدد انتهاءها واعمل لها rotate، من ملف .env على اللابتوب لحد secrets manager في الـ production",
+  "اتصرف عند الشك في leak وقلّل ضرره بالـ scanning والتعطيل وspend limits ومراقبة الاستخدام",
+  "اشرح إزاي service account وfederation issuer وfederation rule مع بعض بيخلّوا الـ workload يتوثّق من غير مفتاح ثابت",
+  "تتبّع تبديل federated token من JWT صادر من IdP لحد token قصير العمر sk-ant-oat01",
+  "توقّع أنهي credential الـ SDK هيستخدمه لما يبقى فيه كذا واحد في الـ environment"
+ ],
+ "kc_en": [
+  [
+   "Identity-backed API key",
+   "A personal or service account key acts as a user or service account your organization already manages, so its access follows that identity. When the identity is removed, the key stops working and can't outlive its owner."
+  ]
+ ],
+ "obj_en": [
+  "Choose between personal, service account, legacy workspace and Admin API keys based on whose identity each carries and when it stops working",
+  "Tell an authentication failure (401) from an insufficient-level failure (403) and fix each one",
+  "Predict how the API responds when a key's workspace scope and the request's workspace don't match",
+  "Store, expire and rotate keys from a laptop .env file through to a production secrets manager",
+  "Respond to a suspected leak and limit its damage with scanning, deactivation, spend limits and usage monitoring",
+  "Explain how a service account, a federation issuer and a federation rule together let a workload authenticate without a static key",
+  "Trace a federated token exchange from IdP-issued JWT to a short-lived sk-ant-oat01 token",
+  "Predict which credential the SDK uses when several are present in the environment"
+ ]
+}

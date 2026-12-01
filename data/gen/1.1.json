@@ -1,0 +1,39 @@
+{
+ "code": "1.1",
+ "summary": "Anthropic calls every system that puts an LLM to work with tools an agentic system, and splits them into two kinds. In a **workflow**, code you wrote fixes the path of LLM and tool calls. In an **agent**, the model directs its own process and tool use at runtime. The dividing line is who owns the control flow, not whether an LLM makes a decision: an LLM classifier whose label feeds a Python `if` is still a workflow.\n\nBuild the simplest thing that works. Often a single LLM call with retrieval and in-context examples is enough. Each rung of the **autonomy ladder** (the five workflow patterns, then a fully autonomous agent) hands more control to the model and costs latency and money; you also lose control of turn count, token bill and response time, and fixed paths are what made testing easy. In the **orchestrator-subagent** hierarchy a lead agent splits the task and starts subagents, each with its own conversation context. Only the subagent's final message returns to the parent. Subagents help in three situations: context isolation, parallel exploration and specialization with focused toolsets. The price is **3 to 10 times** more tokens than a single agent, so use them only when the task is valuable enough.",
+ "decisions": [
+  ["Every ticket is classified into one of five known categories, then follows a fixed sequence of steps for that category", "Routing workflow: classify, then run that category's predefined path. Not an orchestrator or autonomous agent, because the steps are already known."],
+  ["Draft copy, run a fixed compliance check, then translate; same three steps in the same order every time", "Prompt chaining: each call processes the previous step's fixed output in an unchanging sequence."],
+  ["Several independent prompts (injection, auth, dependencies) review the same diff at once and the findings are merged", "Parallelization by sectioning: independent subtasks run simultaneously over the same input and results are aggregated."],
+  ["Refactoring a large legacy codebase where the files and number of edits are unknown until the code is inspected", "Orchestrator-workers: the orchestrator decides subtasks at runtime from the input, delegates to workers and synthesizes."],
+  ["A pipeline already meets its quality target and someone proposes replacing it with an autonomous agent", "Keep the workflow. Add complexity only when a requirement forces it; an agent trades predictability for latency and cost the task does not need."],
+  ["A lookup returns thousands of irrelevant tokens before the agent reaches the real problem", "Use a subagent for context isolation: the intermediate output stays in its conversation and only a short final message returns."],
+  ["A research question has many independent angles that one agent searches one after another", "Parallel exploration with subagents; they finish in the time of the slowest one, and the real gain is thoroughness."],
+  ["Adding new tools makes the agent worse at tasks it used to handle well", "Specialization with focused toolsets: give subagents their own system prompt and restricted tool list."],
+  ["Every agent in a task needs the same context or depends heavily on the others", "Poor fit for multi-agent; use a single agent with good tools, since handoffs lose context and cost tokens."]
+ ],
+ "terms": [
+  ["What separates a workflow from an agent?", "Who decides the next step: your code (workflow) or the model at runtime (agent)."],
+  ["What are the five workflow patterns?", "Prompt chaining, routing, parallelization, orchestrator-workers, evaluator-optimizer."],
+  ["What does an agent loop end on?", "When Claude replies without asking for a tool."],
+  ["What returns from a subagent to its parent?", "Only its final message; intermediate tool calls and results stay in its own conversation."],
+  ["Typical token cost of multi-agent versus a single agent?", "3 to 10 times more tokens for the same task."],
+  ["Context isolation pays off most when a subtask produces how much output?", "More than 1000 tokens, most of it irrelevant to the main task."],
+  ["Context size at which Research lead truncates, so the plan is saved to memory?", "Anything past 200,000 tokens of context."],
+  ["Name the Research system's agents.", "A LeadResearcher, subagents with specific research tasks, and a CitationAgent that attributes claims to sources."],
+  ["Result of Opus 4 lead plus Sonnet 4 subagents versus single-agent Opus 4?", "Outperformed it by 90.2% on an internal research eval."],
+  ["What is parallel voting?", "Running the same task several times (such as several vulnerability-review prompts) and combining the verdicts."]
+ ],
+ "traps": [
+  {"trap": "If an LLM makes the classification decision, the system is an agent.", "why": "The model only fills in a value; the set of paths and step order are fixed in your code.", "fix": "It is a workflow. It is an agent only when the model chooses its own process and tool use."},
+  {"trap": "Parallel subagents mainly make the task faster.", "why": "They finish in the time of the slowest one, but that only speeds up the multi-agent work itself, and total tokens rise.", "fix": "The real gain from parallelism is thoroughness, not speed."},
+  {"trap": "More agents (planning, execution, review) always improve results.", "why": "Handoffs lose context, cost tokens, and each agent adds a failure point and a prompt to maintain; early Research started 50 subagents for simple queries.", "fix": "Use subagents only for context isolation, parallelism or specialization; try better prompting on a single agent first."},
+  {"trap": "Orchestrator-workers and sectioning are the same thing.", "why": "In sectioning the subtasks are fixed in code before the run; in orchestrator-workers the model decides them at runtime.", "fix": "Unpredictable subtasks mean orchestrator-workers; known independent subtasks mean sectioning."},
+  {"trap": "Routing through a dynamic orchestrator is safer when steps per category are fixed.", "why": "An orchestrator adds flexibility and unpredictability that fixed per-category paths do not need.", "fix": "Use a routing workflow when categories and their steps are known up front."}
+ ],
+ "tips": [
+  "Scenarios describe how fixed or unpredictable the steps are and ask you to name the pattern; fixed steps point to a workflow pattern, runtime-decided subtasks point to orchestrator-workers or an agent.",
+  "Look for the cost-benefit angle: the correct answer usually picks the lowest rung of the autonomy ladder that meets the requirement.",
+  "Questions on subagents test what comes back to the parent (final message only) and the three situations where they win."
+ ]
+}

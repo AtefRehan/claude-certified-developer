@@ -1,0 +1,141 @@
+{
+ "code": "1.3",
+ "summary": "ابدأ بأبسط تصميم: غالبًا LLM call واحدة كويسة الـ prompt مع retrieval وأمثلة. لما ده مش بيكفي فيه خمس **workflow patterns** الكود بتاعك بيثبّت فيها المسار: prompt chaining، routing، parallelization (sectioning أو voting)، orchestrator-workers، وevaluator-optimizer. استخدم agent بس لما الخطوات مش ممكن تتعرف قدام.\n\nاختيار التصميم كمان هو مين بيسوق الـ tool-use loop، وده بتقراه من `stop_reason`: `tool_use` و`end_turn` و`max_tokens` و`stop_sequence` و`refusal`، و`pause_turn` للـ server tools. مع الـ Agent SDK الـ loop بتشتغل جوه الـ library. الـ frameworks زي Claude Agent SDK وStrands وLangGraph وPydanticAI بتخبّي الـ prompts، فنادي الـ API مباشرة لما الـ pattern محتاج كام سطر أو لما لازم تشوف إيه اللي وصل لـ Claude.\n\nنتايج الـ tools هي اللي بتملا الـ context window أسرع حاجة، والـ context اللي بيكبر بيسبب **context rot**. الـ **Subagents** بتعزل الشغل: الرسالة النهائية بس هي اللي بترجع للـ parent. عشان تكمّل subagent عبر `query()` calls محتاج الـ session ID والـ agent ID. وللمعرفة اللي بتعيش بعد الـ session، الـ **memory tool** بتخزّن ملفات تحت `/memories`، وبتشتغل client-side، والتطبيق بتاعك هو اللي بينفّذ عمليات الملفات.",
+ "decisions": [
+  [
+   "عمل refactor لـ codebase كبيرة والملفات وعدد التعديلات مش معروفين غير بعد فحص الكود",
+   "Orchestrator-workers: المهام الفرعية بتظهر وقت التشغيل وبتتوزع على workers وبعدين بتتجمّع."
+  ],
+  [
+   "اكتب مسودة بالإنجليزي، اعمل gate على الطول والـ tone، وبعدين ترجم لتلات لغات بتسلسل ثابت",
+   "Prompt chaining مع gate برمجي بين الخطوات، مش evaluator-optimizer loop."
+  ],
+  [
+   "الـ tickets بتتصنف billing أو technical أو account-access، وكل واحدة بيتعامل معاها prompt مخصص للـ category",
+   "Routing: classifier بيوجّه كل input لـ prompt متخصص بعده."
+  ],
+  [
+   "نفس الـ pull request بيتبعت لأربع review prompts صياغتهم مختلفة، وبيتعلّم لو أي واحد لقى ثغرة",
+   "Parallelization بالـ voting: نفس المهمة بتشتغل كذا مرة والـ outputs بتتدمج."
+  ],
+  [
+   "agent مبني بـ framework بينادي tool غلط ومحدش شايف أوصاف الـ tools اللي وصلت لـ Claude",
+   "ابني الـ flow من جديد على الـ API مباشرة عشان كل prompt وresponse يبان؛ الـ framework بيخبّي السبب الجذري."
+  ],
+  [
+   "عشرين قراءة ملف عشان تلاقي function واحدة بتنفّخ الـ history لكل turn بعد كده",
+   "فوّض لـ subagent عشان رسالته النهائية بس ترجع للـ parent."
+  ],
+  [
+   "`query()` متابعة المفروض تكمّل الـ endpoint-finder subagent بدل ما تدوّر من جديد",
+   "مرّر `resume` مع الـ session ID من `ResultMessage` وضيف الـ agent ID من نتيجة الـ `Agent` tool في الـ prompt."
+  ],
+  [
+   "subagent وصل لـ `maxTurns` ورجّع output ناقص",
+   "كمّله؛ هيخلص بالـ context اللي بناه فعلًا."
+  ],
+  [
+   "agent لازم يبدأ مهمة الأسبوع الجاي وهو عارف اللي اتعلّمه الأسبوع ده",
+   "فعّل الـ memory tool عشان الملفات تحت `/memories` تفضل عبر الـ sessions."
+  ]
+ ],
+ "terms": [
+  [
+   "أنهي واحد بيثبّت المهام الفرعية في الكود: sectioning ولا orchestrator-workers؟",
+   "الـ sectioning بيثبّتها قبل التشغيل؛ في orchestrator-workers الموديل بيحددها وقت التشغيل."
+  ],
+  [
+   "يعني إيه `stop_reason` بقيمة `pause_turn`؟",
+   "الـ loop الداخلية لـ server tool وصلت لحد الـ iterations؛ ابعت المحادثة تاني شاملة الرد الموقوف عشان تكمّل."
+  ],
+  [
+   "يعني إيه `stop_reason` بقيمة `tool_use` مقابل `end_turn`؟",
+   "`tool_use`: Claude عايز client tool تتنفّذ. `end_turn`: Claude طلّع إجابة نهائية."
+  ],
+  [
+   "إيه هو الـ context rot؟",
+   "الدقة والـ recall بيقلّوا كل ما عدد الـ tokens في الـ context window بيزيد."
+  ],
+  [
+   "الـ subagents بتتعرّف فين في الـ Agent SDK؟",
+   "في الـ option `agents` بتاعة `query()`، أو كملفات markdown في `.claude/agents/`؛ وكمان فيه general-purpose subagent مدمج من خلال الـ `Agent` tool."
+  ],
+  [
+   "أنهي اتنين IDs محتاجينهم عشان تكمّل subagent؟",
+   "الـ session ID من الـ `ResultMessage` والـ agent ID من نص نتيجة الـ `Agent` tool."
+  ],
+  [
+   "الـ compaction بتعمل إيه؟",
+   "بتستبدل الـ turns القديمة بملخص بيكتبه Claude على الـ server عشان محادثة واحدة تفضل جوه الـ window."
+  ],
+  [
+   "الـ memory tool بتخزّن الملفات فين، ومين بيشغّلها؟",
+   "تحت `/memories`؛ بتشتغل client-side، التطبيق بتاعك بينفّذ العمليات وبيرجّع `tool_result` block."
+  ],
+  [
+   "ليه تستخدم الـ memory tool بدل واحدة بتعملها بنفسك؟",
+   "Anthropic نشرت الـ schema بتاعها، فـ Claude متدرّب عليها وبينادي عليها بموثوقية أعلى."
+  ],
+  [
+   "اديني حالتين تنادي فيهم الـ API مباشرة بدل framework.",
+   "الـ pattern محتاج كام سطر كود بس، أو لازم تشوف بالظبط إيه اللي وصل لـ Claude."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "استخدم orchestrator-workers كل ما الشغل يتقسم على كذا LLM call.",
+   "why": "لما المهام الفرعية وترتيبها معروفين قدام، الـ orchestrator بيضيف مرونة المهمة مش محتاجاها.",
+   "fix": "Chaining للتسلسلات الثابتة، وrouting للـ categories المعروفة، وsectioning للأجزاء المستقلة الثابتة؛ orchestrator-workers بس لما المهام الفرعية مش متوقعة."
+  },
+  {
+   "trap": "الـ resume محتاج الـ session ID بس.",
+   "why": "الـ session ID بيدّيك الوصول للـ transcript بس مش بيقول أنهي subagent تكمّل.",
+   "fix": "الاتنين مطلوبين: `resume` مع الـ session ID، وكمان الـ agent ID في الـ prompt."
+  },
+  {
+   "trap": "ملفات الـ memory بتعيش على servers بتاعة Anthropic زي نتايج الـ server-tool.",
+   "why": "Claude بس بيطلب عمليات الملفات.",
+   "fix": "الـ memory tool هي client-side: التطبيق بتاعك بيخزّن الملفات في أي مكان إنت بتتحكم فيه."
+  },
+  {
+   "trap": "الـ compaction أو الـ resume بيدّي agent معرفة عبر المهام.",
+   "why": "الـ resume بيشيل transcript واحد لقدام، والـ compaction بتخلّي محادثة واحدة جوه الـ window بس.",
+   "fix": "المعرفة عبر الـ sessions محتاجة تخزين برا الـ context window، زي الـ memory tool."
+  },
+  {
+   "trap": "الـ tool calls ونتايج الـ subagent ظاهرة في محادثة الـ parent.",
+   "why": "العزل هو الهدف؛ الـ output الوسيط بيفضل في الـ subagent.",
+   "fix": "الرسالة النهائية للـ subagent بس هي اللي بتوصل للـ parent."
+  }
+ ],
+ "tips": [
+  "أسئلة الـ pattern-matching بتدّيك سيناريو قصير؛ حدد هل المسار ثابت، ولا متصنّف، ولا متوازي، ولا متقيّم في loop، ولا بيتحدد وقت التشغيل.",
+  "أسئلة الـ frameworks بتفضّل نداء الـ API مباشرة لما المشكلة هي الرؤية في الـ prompts."
+ ],
+ "kc": [
+  [
+   "Workflow مقابل agent",
+   "في الـ workflow، الكود بتاعك بيثبّت المسار اللي الـ LLM calls بتمشي فيه. في الـ agent، الموديل بيقرر خطوته الجاية من اللي شافه لحد دلوقتي. اختار أبسط هيكل بيحل المهمة، واستخدم agent بس لما الخطوات مش ممكن تتعرف قدام."
+  ]
+ ],
+ "obj": [
+  "طابق المهمة مع prompt chaining أو routing أو parallelization أو orchestrator-workers أو evaluator-optimizer أو agent مستقل",
+  "قول مين بيسوق الـ tool-use loop في كل setup: الكود بتاعك، أو servers بتاعة Anthropic، أو الـ Agent SDK، أو framework، وقرر امتى نداء الـ API مباشرة أحسن",
+  "استخدم subagents عشان تبعّد الاستكشاف عن الـ context window الرئيسي",
+  "كمّل subagent قديم عبر `query()` calls بالـ session ID والـ agent ID بتوعه",
+  "اختار بين ملفات الـ memory اللي بتفضل عبر الـ sessions وبين الـ context window اللي بتعيش لـ session واحدة بس"
+ ],
+ "kc_en": [
+  [
+   "Workflow versus agent",
+   "In a workflow, your code fixes the path that LLM calls take. In an agent, the model decides its next step from what it has seen so far. Pick the simplest structure that solves the task, and use an agent only when the steps can't be known in advance."
+  ]
+ ],
+ "obj_en": [
+  "Match a task to prompt chaining, routing, parallelization, orchestrator-workers, evaluator-optimizer, or an autonomous agent",
+  "Say who drives the tool-use loop in each setup: your own code, Anthropic's servers, the Agent SDK, or a framework, and decide when calling the API directly is the better choice",
+  "Use subagents to keep exploration out of the main context window",
+  "Resume an earlier subagent across query() calls with its session ID and agent ID",
+  "Choose between memory files that persist across sessions and the context window, which lasts only for one session"
+ ]
+}

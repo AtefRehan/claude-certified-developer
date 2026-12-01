@@ -1,0 +1,153 @@
+{
+ "code": "2.5",
+ "summary": "Claude عمره ما بيستلم الـ prompt بتاعك لوحده: كل surface بتلفّه في system prompt وملفات تعليمات متحمّلة. الـ Agent SDK بيبدأ بـ system prompt بسيط جدًا (`systemPrompt` بيبقى undefined بشكل افتراضي)، فلو نقلت حاجة من `claude -p` هتخسر سلوك إلا لو حطيت `{ type: 'preset', preset: 'claude_code' }` (`system_prompt` في Python) وحطيت الإضافات في `append`. أي string عادي بيتحول لـ custom prompt والـ preset ما بيتستخدمش. وبشكل منفصل، `settingSources` بتتحكم في أنهي مصادر user وproject وlocal هتتحمّل (CLAUDE.md والـ rules والـ skills والـ subagents والـ settings)؛ لو مش متحددة يبقى الكل بيتحمّل، و`[]` بتقفلهم بس الـ managed policy بيتحمّل برضه.\n\nقاعدة التوزيع: ملفات التعليمات فيها اللي صح في كل task؛ والـ prompt فيه الـ task دي بس. خلّي CLAUDE.md أقل من 200 سطر، واستخدم path-scoped rules للمناطق الضيقة، و**ماتحطش أبدًا** نص مش موثوق (إيميل عميل، تذكرة، صفحة ويب) في system prompt أو `append` أو ملف تعليمات أو skill. ابعته في رسالة اليوزر كمادة يشتغل عليها.\n\nالـ output schema هو العقد مع الكود اللي بعده: أسماء fields واضحة المعنى، وكل الـ fields اللي بتتقري في `required`، و`additionalProperties: false`، وأنواع nullable للقيم اللي ممكن تغيب. ابعته عن طريق `output_config.format` (`json_schema`) أو `messages.parse(output_format=Model)` أو `outputFormat` في الـ Agent SDK اللي بيرجّع `structured_output`.\n\nنضافة الـ session: **/compact** مع focus للشغل المترابط، و**/clear** للشغل اللي مالوش علاقة، و**subagents** للقراية التقيلة. الـ Plugins بتجمّع skills وhooks وagents وMCP servers بتكلفة في الـ context والـ trust.",
+ "decisions": [
+  [
+   "سيرفس Agent SDK فقدت السلوك اللي كان بيعمله `claude -p`؛ ومحتويات CLAUDE.md لسه واصلة.",
+   "الـ system prompt ناقص: استخدم الـ preset بتاع `claude_code` وحط الإضافات في `append`. الـ default في الـ SDK هو prompt بسيط."
+  ],
+  [
+   "الـ port شغال سلوكيًا بس قواعد الفريق مش بتوصل للـ agent.",
+   "`settingSources` اتضيّقت؛ ضيف المصادر المطلوبة (لو مش متحددة يتحمّل الكل، و`[]` ما بيحمّلش حاجة غير الـ managed policy)."
+  ],
+  [
+   "سيرفس triage عايزة تحط جسم التذكرة في الـ system prompt عن طريق `append`.",
+   "لأ. النص اللي مش موثوق هناك بياخد نفس سلطة قواعدك؛ حطه في رسالة اليوزر كمادة يشتغل عليها."
+  ],
+  [
+   "معلومة بتنطبق على كل task، زي أمر الـ build أو الـ indentation.",
+   "حطها في CLAUDE.md (بيتحمّل في كل session)؛ وتفاصيل الـ task الواحدة زي الـ bug أو التذكرة تروح في الـ prompt."
+  ],
+  [
+   "قاعدة مهمة بس لـ `src/api/**/*.ts`.",
+   "اعملها path-scoped rule عشان تتحمّل بس لما Claude يشتغل على ملفات مطابقة."
+  ],
+  [
+   "الـ structured output بيفشل كتير بـ `error_max_structured_output_retries` مع schema متداخل بعمق.",
+   "سطّح التداخل، وقلّل الـ required fields، واجعل الـ fields optional لما الـ task ممكن تفتقد المعلومة."
+  ],
+  [
+   "كمّل نفس الـ task والـ context منفخ.",
+   "`/compact` مع focus، زي `/compact focus on the auth bug fix`."
+  ],
+  [
+   "الـ task الجاية مالهاش علاقة، أو الشغل الجاي قراية تقيلة للـ codebase.",
+   "مالهاش علاقة: `/clear`. قراية تقيلة: فوّضها لـ subagent عشان ملخص بس هو اللي يرجع."
+  ],
+  [
+   "سيرفس SDK multi-tenant لازم ترجع لـ session يوزر معين بعدين.",
+   "خزّن `session_id` لكل يوزر وابعته كـ `resume`؛ لأن `continue` هيختار آخر واحدة، وممكن تبقى بتاعة حد تاني."
+  ],
+  [
+   "جرّب بديل من غير ما تخسر خيط الـ session الأصلية.",
+   "اعمل resume مع `forkSession`؛ بيبدأ session ID جديد وبيسيب الأصلي زي ما هو."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه الـ `systemPrompt` الافتراضي في الـ Agent SDK (TypeScript)؟",
+   "`undefined`، يعني prompt بسيط."
+  ],
+  [
+   "أنهي setting بيحمّل الـ system prompt بتاع Claude Code نفسه في الـ SDK؟",
+   "`{ type: 'preset', preset: 'claude_code' }`؛ والنص الإضافي بيروح في `append`."
+  ],
+  [
+   "`settingSources: []` بتعمل إيه؟",
+   "بتقفل settings الـ user والـ project والـ local؛ والـ managed policy بتاع الـ endpoint لسه بيتحمّل."
+  ],
+  [
+   "أنهي API field بياخد JSON schema، وبأنهي type؟",
+   "`output_config.format` مع `type: \"json_schema\"`."
+  ],
+  [
+   "أنهي constraints بتتشال من الـ schema المبعوت للـ API؟",
+   "`minimum` و`maximum` و`minLength` و`maxLength`؛ والـ SDK helpers بتنسخهم في الـ descriptions وبرضه بتعمل validate."
+  ],
+  [
+   "فين الـ Agent SDK بيرجّع الـ structured output بعد الـ parsing؟",
+   "`structured_output` في الـ result message؛ اتشيّك على الـ subtypes بتاعة `error_*` الأول."
+  ],
+  [
+   "إيه الحد الافتراضي لمحاولات الـ validation في `-p --json-schema`؟",
+   "`MAX_STRUCTURED_OUTPUT_RETRIES`، خمس محاولات (الأولى زائد أربع retries)."
+  ],
+  [
+   "إيه اللي بيفضل بعد `/compact` من على الـ disk؟",
+   "CLAUDE.md في جذر المشروع، والـ rules اللي مش scoped، والـ auto memory، والـ plan بتاع plan-mode؛ والـ path-scoped rules بترجع لما ملف مطابق يتقري."
+  ],
+  [
+   "إيه الـ scope الافتراضي لتنصيب plugin، وإيه الباقي؟",
+   "User scope (كل مشاريعك)؛ project (كل اللي في الـ repo)؛ local (إنت بس، في الـ repo ده بس)."
+  ],
+  [
+   "إزاي الـ Agent SDK بيحمّل plugin؟",
+   "بتعمل list للـ directories في الـ option اسمه `plugins`، و`type: \"local\"` بس؛ والـ skills بتاعة الـ plugin بياخدوا prefix زي `my-plugin:greet`."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "سيب `settingSources` من غير تحديد يبقى قواعد المشروع ناقصة.",
+   "why": "لو مش متحددة بتتبع الـ defaults بتاعة الـ CLI وبتحمّل كل المصادر.",
+   "fix": "لو CLAUDE.md واصل بس السلوك مختلف، يبقى الناقص هو الـ preset بتاع `claude_code` في الـ system prompt."
+  },
+  {
+   "trap": "تمرير string عادي كـ `systemPrompt` بيوسّع الـ preset.",
+   "why": "الـ string بيتحول لـ custom prompt والـ preset ما بيتستخدمش؛ ولازم إنت تكتب إرشادات الـ tools والـ safety.",
+   "fix": "استخدم الـ preset مع `append` عشان توسّع prompt بتاع Claude Code."
+  },
+  {
+   "trap": "تعليمة دايمة اتكتبت في الشات بتنجو من `/compact`.",
+   "why": "اللي بيفضل هو اللي الملخص يحتفظ بيه بس.",
+   "fix": "حط التعليمات اللي لازم تفضل في CLAUDE.md، لأنه بيتقري تاني من الـ disk."
+  },
+  {
+   "trap": "`continue` كويس لسيرفس multi-user.",
+   "why": "بيفتح آخر session، وممكن تكون بتاعة يوزر تاني.",
+   "fix": "خزّن `session_id` لكل يوزر واستخدم `resume`."
+  },
+  {
+   "trap": "الـ executable في `bin/` بتاع plugin بيتخطى قواعد الـ permissions لأن الـ plugin موثوق.",
+   "why": "ده نداء Bash tool عادي؛ الـ hooks هي اللي بتشتغل من غير ما تسأل وبكل الصلاحيات.",
+   "fix": "قواعد الـ permissions بتنطبق على نداءات `bin/` وعلى MCP tools بتاعة الـ plugin."
+  },
+  {
+   "trap": "رفع `max_tokens` بيصلّح فشل الـ retries في structured-output.",
+   "why": "الأسباب هي تعقيد الـ schema أو الغموض أو استنفاد الـ retries.",
+   "fix": "بسّط الـ schema واجعل الـ fields غير المؤكدة optional."
+  }
+ ],
+ "tips": [
+  "استنى أسئلة بتديك port من CLI لـ Agent SDK وتسألك الحل هو الـ preset ولا `settingSources` ولا `append`.",
+  "أسئلة توزيع المحتوى بتختبر الحد الفاصل: النص اللي مش موثوق والخاص بـ task بيروح في رسالة اليوزر، ومش في أي قناة تعليمات أبدًا.",
+  "في التعامل مع الـ sessions، اختار بين `/compact` مع focus، و`/clear`، والـ subagents، و`resume` مقابل `continue` مقابل fork."
+ ],
+ "kc": [
+  [
+   "إطار التعليمات",
+   "Claude عمره ما بيستلم الـ prompt بتاعك لوحده. كل surface بتلفّه في system prompt ومجموعة ملفات تعليمات متحمّلة، واللف ده هو اللي بيتغير بين Claude Code CLI وتطبيق Agent SDK. الـ Agent SDK بيبدأ بـ system prompt بسيط جدًا إلا لو طلبت الـ preset بتاع Claude Code."
+  ]
+ ],
+ "obj": [
+  "اشرح ليه نفس الـ prompt بيتصرف مختلف في Claude Code CLI وفي تطبيق Agent SDK، وصلّحه بـ system prompt preset و`settingSources`",
+  "قرّر لو النص ده مكانه ملف تعليمات ولا system prompt ولا رسالة الـ task الواحدة، وابعد النص اللي مش موثوق عن قنوات التعليمات",
+  "صمّم output schema (أسماء الـ fields، والـ fields المطلوبة والـ nullable) وابعته عن طريق الـ Messages API والـ Python SDK والـ Agent SDK",
+  "اختار بين `/compact` مع focus و`/clear` وتفويض subagent لـ session بتتوه أو منفخة",
+  "توقّع إيه اللي بينجو من الـ compaction وإيه اللي بيضيع",
+  "اشرح إيه اللي Claude Code plugin بيجمّعه، وتكلفته في الـ context والـ trust، وبيتنصّب على أنهي scopes، وإزاي الـ Agent SDK بيحمّله"
+ ],
+ "kc_en": [
+  [
+   "The instruction frame ",
+   "Claude never receives your prompt alone. Each surface wraps it in a system prompt and a set of loaded instruction files, and that wrapping is what changes between the Claude Code CLI and an Agent SDK application. The Agent SDK starts with a minimal system prompt unless you ask for Claude Code's preset."
+  ]
+ ],
+ "obj_en": [
+  "Explain why the same prompt behaves differently in the Claude Code CLI and in an Agent SDK application, and fix it with the system prompt preset and settingSources",
+  "Decide whether a piece of text belongs in an instruction file, a system prompt, or the per-task message, and keep untrusted text out of instruction channels",
+  "Design an output schema (field names, required and nullable fields) and pass it through the Messages API, the Python SDK and the Agent SDK",
+  "Choose between /compact with a focus, /clear and subagent delegation for a drifting or bloated session",
+  "Predict what survives compaction and what is lost",
+  "Explain what a Claude Code plugin bundles, what it costs in context and trust, which scopes it installs at, and how the Agent SDK loads one"
+ ]
+}

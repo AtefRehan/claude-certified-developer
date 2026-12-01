@@ -1,0 +1,159 @@
+{
+ "code": "3.1",
+ "summary": "Claude Code بيبدأ كل session من ملفات على الـ disk، على طبقات. **CLAUDE.md** فيه التعليمات اللي إنت بتكتبها، على أربع scopes: managed (المؤسسة)، وuser (`~/.claude/CLAUDE.md`)، وproject (`./CLAUDE.md` أو `./.claude/CLAUDE.md`، بيتعمله commit)، وlocal (`./CLAUDE.local.md`، في `.gitignore`). خلّي كل واحد أقل من حوالي 200 سطر وكن محدد. `/init` بيكتب مسودة تراجعها؛ وملفات `.claude/rules/` اللي فيها frontmatter اسمه `paths` بتتحمّل بس للملفات المطابقة. الـ **Auto memory** فيه اللي Claude بيتعلمه، في `~/.claude/projects/<project>/memory/` مع index اسمه `MEMORY.md` وأربع أنواع: user وfeedback وproject وreference. و`autoMemoryEnabled` و`autoMemoryDirectory` بيتحكموا فيه.\n\n`settings.json` بيتحكم في المسموح: permissions وhooks وplugins وenv والـ model. الـ scope الأعلى بيكسب: managed، بعدين command line، بعدين local، بعدين project، بعدين user؛ ومفيش حاجة بتلغي managed.\n\nتشغيل Claude Code: الـ slash commands المخصصة هي **skills** (فولدر فيه `SKILL.md`)؛ ولو فيه تعارض أسماء enterprise بيكسب على personal وpersonal بيكسب على project. الـ Subagents بيعيشوا في `.claude/agents/` (`name` و`description` مطلوبين) وبيحمّلوا CLAUDE.md إلا لو `omitClaudeMd` بقت true. و`-p` بيشغّل headless، مع `--output-format` بـ `text` أو `json` أو `stream-json`. الـ permission modes منها `auto`، اللي فيه classifier بيقرر، لكن `permissions.deny` بيتشيّك الأول، وحدود الشات بس ممكن تضيع في الـ compaction.",
+ "decisions": [
+  [
+   "استخدم staging URL شخصي في repo واحد من غير ما زمايلك يشوفوه.",
+   "`./CLAUDE.local.md`، مكتوب في `.gitignore`؛ لأن `~/.claude/CLAUDE.md` هينطبق على كل مشروع."
+  ],
+  [
+   "بتبدأ repo جديد ومفيش CLAUDE.md.",
+   "شغّل `/init`، راجع المسودة وامسح أي حاجة غلط، وبعدين اعمل commit عشان الفريق يشاركها."
+  ],
+  [
+   "قواعد بتنطبق على جزء من الكود بس، زي قواعد API وإنت بتعدّل CSS.",
+   "ملف في `.claude/rules/` فيه frontmatter glob اسمه `paths` عشان يتحمّل بس للملفات المطابقة."
+  ],
+  [
+   "تعليمة شكلها اتتجاهلت؛ أنهي memory files اتحمّلت فعلًا؟",
+   "`/context` بيعرض الملفات المتحمّلة؛ و`/memory` بيفتحهم للتعديل."
+  ],
+  [
+   "نفس الـ key متحدد في user وproject وlocal settings بالإضافة لـ `--settings`.",
+   "`--settings` بيكسب على كل ملفاتك؛ وlocal بيكسب على project، اللي بيكسب على user؛ وmanaged بيكسب على الكل."
+  ],
+  [
+   "قاعدة deny managed لـ `Bash(curl *)` وقاعدة allow في project لنفس الحاجة.",
+   "لسه ممنوع: managed هو الـ scope الأعلى وماينفعش يتلغي."
+  ],
+  [
+   "نفس اسم الـ skill `deploy` في `~/.claude/skills/` و`.claude/skills/`.",
+   "الـ personal skill هو اللي بيشتغل؛ enterprise بيكسب على personal وpersonal بيكسب على project."
+  ],
+  [
+   "custom subagent المفروض ما يشوفش CLAUDE.md بتاع المشروع.",
+   "اظبط `omitClaudeMd: true`؛ بشكل افتراضي بيحمّل CLAUDE.md بتاع user وproject وlocal."
+  ],
+  [
+   "script أو CI محتاج output فوري للأحداث من Claude Code.",
+   "`claude -p --output-format stream-json` (ضيف `--include-partial-messages` عشان text deltas)."
+  ],
+  [
+   "حد لازم يفضل ساري تحت auto mode، حتى لو الـ classifier أو اليوزر يسمحوا بيه.",
+   "اكتب قاعدة `permissions.deny`؛ الـ deny بيتشيّك قبل الـ classifier، بينما تعليمات الشات ممكن تضيع في الـ compaction."
+  ]
+ ],
+ "terms": [
+  [
+   "إمتى AGENTS.md بيتقري؟",
+   "بس لو مفيش CLAUDE.md ولا `.claude/CLAUDE.md` ولا `CLAUDE.local.md` في الـ working directory أو فوقه؛ وملفات user وmanaged مش بتتحسب."
+  ],
+  [
+   "هل imports بـ `@path` بتوفّر context؟",
+   "لأ؛ الملفات المستوردة بتتحمّل عند البدء برضه."
+  ],
+  [
+   "إيه أنواع الـ auto memory الأربعة؟",
+   "user وfeedback وproject وreference."
+  ],
+  [
+   "الـ auto memory متخزن فين وإيه اللي بيعمله index؟",
+   "`~/.claude/projects/<project>/memory/`، وبيتعمله index بـ `MEMORY.md`."
+  ],
+  [
+   "قد إيه من MEMORY.md بيتحمّل في بداية الـ session؟",
+   "أول 200 سطر أو 25KB، أيهما يجي الأول؛ وملفات المواضيع بتتحمّل عند الطلب."
+  ],
+  [
+   "أنهي settings بتقفل الـ auto memory أو بتنقله؟",
+   "`autoMemoryEnabled` و`autoMemoryDirectory`."
+  ],
+  [
+   "أنهي ملف Claude Code بيعمله عند موافقة دايمة؟",
+   "`.claude/settings.local.json`، وبيتحط بعيد عن الـ commits."
+  ],
+  [
+   "اذكر الـ permission modes.",
+   "default وacceptEdits وplan وauto وdontAsk وbypassPermissions."
+  ],
+  [
+   "هل ملف project متعمله commit يقدر يفعّل auto mode للزمايل؟",
+   "لأ؛ `permissions.defaultMode` بينطبق بس من `~/.claude/settings.json` أو managed settings."
+  ],
+  [
+   "أنهي أوامر بتكمّل sessions؟",
+   "`claude --continue` (آخر واحدة في الـ directory)، و`claude --resume` (picker)، و`/resume` (تبديل جوه session)."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "حط path زي `@docs/git-instructions.md` بين backticks لسه بيستورده.",
+   "why": "الـ import parsing بيتخطّى code spans والـ fenced code blocks.",
+   "fix": "الـ path اللي بين backticks بيفضل نص حرفي؛ أما `@path` من غير quotes فبيستورد وبيتحمّل عند البدء."
+  },
+  {
+   "trap": "AGENTS.md وCLAUDE.md الاتنين بيتحمّلوا افتراضيًا.",
+   "why": "AGENTS.md مجرد fallback لما مفيش أي نوع من CLAUDE.md.",
+   "fix": "ضيف `@AGENTS.md` import في CLAUDE.md عشان تجيب الاتنين."
+  },
+  {
+   "trap": "الـ Auto memory هو مجرد CLAUDE.md تاني بكتبه أنا.",
+   "why": "Claude هو اللي بيكتبه من التصحيحات والطرق المتأكد منها؛ وأول 200 سطر أو 25KB من MEMORY.md بس هما اللي بيتحمّلوا.",
+   "fix": "CLAUDE.md هو اللي إنت بتقوله لـ Claude؛ والـ auto memory هو اللي Claude بيتعلمه."
+  },
+  {
+   "trap": "ملف الـ settings الأقرب (project) بيكسب على user وعلى ملف الـ local بتاعي.",
+   "why": "الأولوية بتمشي: managed، وCLI، وlocal، وproject، وuser.",
+   "fix": "الـ local بيلغي الـ project المشترك؛ وuser هو الأضعف؛ وmanaged مالوش override."
+  },
+  {
+   "trap": "project skill بيكسب على personal skill لأنه أقرب للكود.",
+   "why": "تعارض الأسماء بيتحلّ: enterprise، بعدين personal، بعدين project.",
+   "fix": "الـ personal skill هو اللي بيشتغل."
+  },
+  {
+   "trap": "قول 'don't push until I review' في الشات حد آمن في auto mode.",
+   "why": "الـ compaction ممكن تشيل الرسالة دي، والـ classifier مش بيقراها كقاعدة.",
+   "fix": "اكتب قاعدة `permissions.deny`؛ أما قاعدة `ask` فبتسأل بس."
+  }
+ ],
+ "tips": [
+  "أسئلة تحديد الـ scope بتدور حوالين حاجتين: مين المفروض يشوفه، وهل متعمله commit في git.",
+  "أسئلة الأولوية كتير بتضيف قاعدة managed deny مفيش allow في project أو local يقدر يلغيها.",
+  "اعرف output formats بتاعة `-p`، واعرف إن `--allowedTools` بيوافق على الـ tools مقدّمًا فالتشغيلات الـ headless عمرها ما بتقف عند prompt."
+ ],
+ "kc": [
+  [
+   "سياق دايم على طبقات",
+   "Claude Code بيبدأ كل session من ملفات على الـ disk، مش من شاتات سابقة. إنت بتكتب التعليمات في ملفات CLAUDE.md على scopes مختلفة، وClaude بيضيف ملاحظاته بنفسه عن طريق auto memory. وبعدين ملفات settings.json بتحدد المسموح للـ tool."
+  ]
+ ],
+ "obj": [
+  "حط التعليمة في الـ scope الصح في CLAUDE.md: managed أو user أو project أو local",
+  "جهّز repository بـ /init وحدد نطاق التعليمات لأنواع ملفات بـ .claude/rules/",
+  "فرّق بين CLAUDE.md والـ auto memory، واظبط الـ auto memory أو اقفله",
+  "اختار الـ scope الصح لـ settings.json واعرف أنهي قيمة بتكسب لما الـ key يتحدد في كذا مكان",
+  "اكتب slash command مخصص كـ skill وتوقّع أنهي واحد بيشتغل لما الأسماء تتعارض",
+  "عرّف subagent في .claude/agents/ وقول بيبدأ بأنهي context",
+  "كمّل وارجع وبدّل بين الـ sessions",
+  "شغّل Claude Code بـ headless مع -p واعمل stream للـ output بـ stream-json",
+  "حدد permission mode للبداية وخلّي الحدود الحاسمة سارية تحت auto mode"
+ ],
+ "kc_en": [
+  [
+   "Layered persistent context ",
+   "Claude Code starts every session from files on disk, not from earlier chats. You write instructions in CLAUDE.md files at different scopes, and Claude adds its own notes through auto memory. settings.json files then set what the tool is allowed to do."
+  ]
+ ],
+ "obj_en": [
+  "Place an instruction at the right CLAUDE.md scope: managed, user, project or local",
+  "Bootstrap a repository with /init and scope instructions to file types with .claude/rules/",
+  "Tell CLAUDE.md apart from auto memory, and configure or turn off auto memory",
+  "Choose the right settings.json scope and work out which value wins when a key is set in several places",
+  "Write a custom slash command as a skill and predict which one runs when names collide",
+  "Define a subagent in .claude/agents/ and say what context it starts with",
+  "Continue, resume and switch sessions",
+  "Run Claude Code headless with -p and stream its output as stream-json",
+  "Set a starting permission mode and keep hard boundaries in place under auto mode"
+ ]
+}

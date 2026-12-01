@@ -1,0 +1,41 @@
+{
+ "code": "6.2",
+ "summary": "Prompt engineering is writing and adjusting the text you send Claude until the output meets your criteria. The core idea is an **explicit, separated prompt**: say exactly what you want and why, and put each kind of content in its own labelled place. Claude does not guess at ambitions you left out, so state scope, constraints, audience and structure, use numbered steps when order matters, and give the reason behind a rule. Treat the first prompt as a draft and refine it, one change at a time, against failing cases.\n\n**Examples** steer format and tone: zero-shot, one-shot, or few-shot. Start with one and add more only if output still misses. Good examples are relevant, diverse and wrapped in `<example>` tags inside `<examples>`. Put role and standing rules in the `system` field and the task in the user turn. For long inputs (20k+ tokens) put documents first and the query last, wrap each in `<document index=\"n\">` with a `<source>`, and ask for `<quotes>` before the task. Third-party content goes in `tool_result` blocks, but your own instructions do not. For format, use a stated format, a template or an XML tag; prefill is not supported from Claude 4.6. Wrap untrusted input in named tags, or better, JSON-encode it.",
+ "decisions": [
+  ["A bare request like \"Create an analytics dashboard\" returns a minimal result; the team wants a rich one first time.", "State the scope explicitly (as many relevant features and interactions as possible, go beyond the basics). Claude does not infer elevated scope."],
+  ["A voice app says \"NEVER use ellipses\" but ellipses still appear.", "Explain the reason (a text-to-speech engine cannot pronounce them). Claude then applies the goal, including to related symbols; repeating the rule does not help."],
+  ["A classifier fails on a set of ambiguous inputs and the team has the ideal outputs.", "Add those cases as diverse examples in `<example>` tags, then re-run the eval. Examples capture subtle patterns that instructions did not."],
+  ["Output format is inconsistent across multishot examples.", "Wrap each example in `<example>` inside `<examples>`, keep them diverse and relevant, and use three to five that mirror the real use case."],
+  ["Claude attributes a fact to the wrong source file in a long-document prompt.", "Wrap each document in `<document index=\"n\">` with a `<source>` subtag so Claude has a boundary to attribute against."],
+  ["An agent needs to tell Claude how to use a tool result.", "Put the instruction in a user turn after the `tool_result`; Claude treats tool-result content as untrusted and may ignore or flag directions there."],
+  ["Same tone and role guidance is sent on every request along with varying text.", "Put the fixed guidance in the system prompt and only the request-specific text in the user message."],
+  ["A prompt wrapped the email body in tags; how to harden the boundary further?", "JSON-encode the body as a string field; escaping stops a payload from closing the tag or quote."],
+  ["Parsed output needs a pure JSON answer on a model that rejects prefill.", "Put it in the instruction: \"Output only valid JSON with no preamble. Begin your response with an opening brace.\""],
+  ["Several prompt changes were made at once and the score moved.", "Change one thing at a time and re-run failing cases so each gain or regression traces to a single edit."]
+ ],
+ "terms": [
+  ["What is the difference between zero-, one- and few-shot prompts?", "Zero-shot has no examples, one-shot has one, few-shot (multishot) has several."],
+  ["What are the three properties of good examples?", "Relevant, diverse, and structured (in `<example>` tags inside `<examples>`)."],
+  ["Where should long documents go relative to the query?", "Documents first, query last (for 20k+ token inputs); this improves performance across all models."],
+  ["What tags wrap multiple documents?", "`<documents>` parent, each `<document index=\"n\">` with `<document_content>` and a `<source>` subtag."],
+  ["What does \"quote first\" grounding do?", "Claude extracts relevant passages into `<quotes>` tags, then does the task based on those quotes."],
+  ["From which models is prefill on the last assistant turn unsupported?", "Claude 4.6 models and Claude Mythos Preview onward."],
+  ["What did prefilling `{` do, and `The answer is (` with `max_tokens` 1?", "`{` skips the preamble; the second returns a single multiple-choice letter."],
+  ["Does prompting for a format guarantee it?", "No. It makes output more consistent; schema enforcement is a separate API feature."],
+  ["What is iterative refinement?", "Run the prompt, find where output falls short, revise; a response can also be fed to a follow-up prompt that verifies or expands it."],
+  ["Where does a mid-conversation system message sit in authority?", "Same authority as the top-level `system` field; suits instructions that matter only later in the conversation."]
+ ],
+ "traps": [
+  {"trap": "Capitalising or repeating a rule makes Claude follow it more reliably.", "why": "A bare command gives no goal to generalise from.", "fix": "Give the reason behind the rule so Claude understands the goal."},
+  {"trap": "Put as many near-identical examples as possible for consistency.", "why": "Claude copies accidents of examples, including shared openings or lengths.", "fix": "Use diverse, relevant examples covering edge cases, tagged in `<example>` tags."},
+  {"trap": "Instructions for how to use tool data belong inside the tool_result.", "why": "Tool-result content is treated as untrusted data and may be ignored or flagged.", "fix": "Send your instructions in a user turn after the `tool_result`."},
+  {"trap": "Wrapping untrusted text in tags fully seals it.", "why": "An attacker who knows the tag name can type the closing tag and escape.", "fix": "JSON-encode third-party strings so the boundary is unambiguous."},
+  {"trap": "Prefill the assistant turn to force JSON on any model.", "why": "Prefill is unsupported from Claude 4.6 and Mythos Preview.", "fix": "Put the format requirement in the instruction instead."},
+  {"trap": "Tell Claude what not to do (\"do not use markdown\").", "why": "Avoidance wording is weaker than stating the wanted behaviour.", "fix": "Say what to do (\"write in smoothly flowing prose paragraphs\")."}
+ ],
+ "tips": [
+  "Scenarios with vague, minimal output usually want an explicit, specific instruction with the reason, not capitals, temperature or a relocated system prompt.",
+  "For long-document questions, the answer is documents at the top, source-tagged, quotes extracted before the analysis.",
+  "Expect the fixed versus variable split: stable role and rules in `system`, per-request text in the user message."
+ ]
+}

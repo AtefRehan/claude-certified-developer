@@ -1,0 +1,153 @@
+{
+ "code": "7.3",
+ "summary": "الـ **hook** هو handler بتسجّله على event من دورة حياة Claude Code. Claude Code بينفّذه كل مرة الـ event ده يحصل، بغض النظر الموديل قرر إيه، يعني مش معتمد على إن الموديل يلتزم بالتعليمات. `SessionStart` و`SessionEnd` بيحصلوا مرة واحدة في كل session؛ و`UserPromptSubmit` و`Stop` و`StopFailure` مرة في كل turn؛ و`PreToolUse` و`PostToolUse` حوالين كل tool call (بس نداءات `EndConversation` بتتخطى الاتنين).\n\nإمكانية إن الـ hook **يمنع** حاجة بتعتمد على التوقيت: بس الـ events اللي بتحصل قبل الإجراء تقدر توقفه. `PreToolUse` بيلغي النداء، و`UserPromptSubmit` بيمنع الـ prompt إنه يوصل لـ Claude، أما `PostToolUse` فهو متأخر وبيتستخدم للـ auditing. الـ **matcher** بيقارن باسم الـ tool: الحروف والأرقام و`_` و`-` والمسافات والفواصل و`|` معناها أسماء مطابقة تمامًا، وأي حرف تاني بيخلّيه regex بتاع JavaScript غير مقيّد بالبداية والنهاية. شرط `if` بصيغة permission-rule زي `Bash(rm *)` بيضيّق على حسب الـ arguments. في command handler، الـ exit `2` بيمنع وبيبعت الـ stderr لـ Claude؛ والأكواد التانية بتسيب النداء يعدّي إلا لو الـ stdout فيه JSON صالح. قيم `permissionDecision` في الـ JSON هي `deny` أو `ask` أو `allow`. الـ `allow` من الـ hook بيتخطى الـ prompt بس؛ قواعد deny وask لسه شغالة. حط الـ hooks المشتركة في `.claude/settings.json`.",
+ "decisions": [
+  [
+   "فريق لازم يضمن إن `rm -rf` ما يتنفّذش أبدًا على مسارات الـ production، مهما كان سلوك الموديل. أنهي hook event؟",
+   "`PreToolUse`: بيحصل قبل ما الـ tool يتنفّذ وممكن يرفض النداء. أما `PostToolUse` فبيحصل بعد ما الأمر اتنفّذ خلاص."
+  ],
+  [
+   "سكريبت hook بيطبع سبب في stderr لما يكتشف أمر خطير. إزاي يمنع النداء؟",
+   "يخرج بكود `2`. النداء بيتمنع والـ stderr بيرجع لـ Claude كـ feedback."
+  ],
+  [
+   "قسم العمليات عايز كل نداء MCP بيكتب في الـ database يستنى موافقة بشرية.",
+   "رجّع `permissionDecision: ask` من hook على `PreToolUse` بـ matcher زي `mcp__db__.*`. الـ `deny` هيلغي الإجراء تمامًا."
+  ],
+  [
+   "Tech lead عايز guardrail لأي حد يعمل clone للـ repo من غير أي إعداد على كل جهاز.",
+   "حطه في `.claude/settings.json` جوه الـ repo، لأنه بيتعمله commit. ملفات الـ user و`.local` بتفضل على جهاز واحد."
+  ],
+  [
+   "محتاج hook يغطي كل الـ tools على MCP server واحد.",
+   "استخدم matcher بـ regex زي `mcp__memory__.*`؛ أسماء tools الـ MCP بتبقى `mcp__<server>__<action>`."
+  ],
+  [
+   "سكريبت الـ hook المفروض يشتغل بس على أوامر `rm`، مش على كل نداء Bash.",
+   "سيب الـ matcher `Bash` وضيف شرط `if` بـ `Bash(rm *)` على الـ handler عشان يشتغل بس لما الـ arguments تطابق."
+  ],
+  [
+   "سياسة مبهمة أوي على الـ regex (محتاجة حُكم).",
+   "استخدم prompt أو agent handler، اللي بيدخّل حُكم موديل في الفحص. أما القواعد الصارمة فالأفضل command handler حتمي (deterministic)."
+  ],
+  [
+   "سكريبت hook بيقع بـ exit 1 لأن `jq` مش موجود. هل النداء بيتمنع؟",
+   "لأ. الأكواد غير 2 من غير JSON صالح في stdout بتسيب النداء يعدّي مع خطأ مش مانع. اخرج بـ 2 عن قصد."
+  ],
+  [
+   "منع الـ turn إنه يخلص قبل ما الـ tests تنجح.",
+   "امنع على event الـ `Stop` (أو `SubagentStop`)، وده بيخلّي Claude يكمّل شغل بدل ما يحمي النظام."
+  ]
+ ],
+ "terms": [
+  [
+   "أنهي events بتحصل مرة واحدة في الـ session؟",
+   "`SessionStart` و`SessionEnd`."
+  ],
+  [
+   "أنهي events بتحصل مرة في كل turn؟",
+   "`UserPromptSubmit` و`Stop` و`StopFailure`."
+  ],
+  [
+   "أنهي tool calls بتتخطى PreToolUse وPostToolUse؟",
+   "نداءات `EndConversation`."
+  ],
+  [
+   "الـ matcher على event بتاع tool بيقارن بإيه؟",
+   "باسم الـ tool بس."
+  ],
+  [
+   "الـ matcher `Edit|Write` بيطابق إيه؟",
+   "بالظبط الـ Edit tool أو الـ Write tool (قايمة أسماء مطابقة تمامًا)."
+  ],
+  [
+   "الـ matcher `^Notebook` بيطابق إيه؟",
+   "أي tool اسمه بيبدأ بـ Notebook (regex غير مقيّد، لأن `^` مش حرف عادي)."
+  ],
+  [
+   "فين أمر الـ Bash في input بتاع PreToolUse؟",
+   "`tool_input.command`؛ وأدوات الملفات بتستخدم `tool_input.file_path`."
+  ],
+  [
+   "إيه قيم `permissionDecision` التلاتة؟",
+   "`deny` و`ask` و`allow`."
+  ],
+  [
+   "إزاي ترفض في `PermissionRequest`؟",
+   "استخدم الـ decision object في JSON output؛ الـ exit code 2 ملوش أي تأثير هناك."
+  ],
+  [
+   "إزاي callback في Agent SDK بيسمح بنداء؟",
+   "بيرجّع empty object؛ ولو عايز يرفض يرجّع هيكل `hookSpecificOutput`. الـ callback اللي بيعدّي الـ timeout بتاعه بيمنع النداء."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الـ PostToolUse hook بـ exit 2 يقدر يمنع edit مدمّر.",
+   "why": "الـ PostToolUse بيحصل بعد ما الـ tool نجح خلاص، فالـ exit 2 بيعرض الـ stderr لـ Claude بس.",
+   "fix": "استخدم `PreToolUse` لمنع الإجراءات؛ والـ PostToolUse للـ audit والـ lint والـ feedback."
+  },
+  {
+   "trap": "أي exit code مش صفر من سكريبت PreToolUse بيمنع النداء.",
+   "why": "بس الـ exit 2 بيمنع لوحده؛ الأكواد التانية بتعدّي إلا لو الـ stdout فيه JSON صالح حسب الـ schema.",
+   "fix": "اخرج بـ 2 عن قصد، أو اطبع JSON صالح فيه `permissionDecision: deny`."
+  },
+  {
+   "trap": "الـ hook اللي بيرجّع `allow` بيلغي قاعدة deny في المشروع.",
+   "why": "الـ `allow` بيتخطى الـ prompt التفاعلي بس؛ قواعد deny وask، بما فيها قوائم deny المُدارة، لسه شغالة.",
+   "fix": "قواعد deny وask بتغلب الـ `allow` بتاع الـ hook."
+  },
+  {
+   "trap": "الـ hook deny بيتتجاهل في وضع bypassPermissions.",
+   "why": "الـ hooks بتتقيّم قبل ما الـ permission mode يتفحص.",
+   "fix": "الـ deny من الـ hook لسه بيوقف الـ tool في `bypassPermissions`."
+  },
+  {
+   "trap": "الـ matcher يقدر يفلتر على arguments الأمر.",
+   "why": "الـ matcher بيشوف اسم الـ tool بس.",
+   "fix": "ضيف شرط `if` زي `Bash(rm *)` على الـ handler."
+  },
+  {
+   "trap": "حط الـ hook في `~/.claude/settings.json` بيحمي الفريق كله.",
+   "why": "ملف الـ user بيغطي مشاريعك إنت بس.",
+   "fix": "استخدم `.claude/settings.json` اللي بيتعمله commit (أو managed policy settings على مستوى المؤسسة)."
+  }
+ ],
+ "tips": [
+  "الأسئلة بتسأل أنهي hook event يقدر فعلًا يمنع إجراء: اختار اللي بيحصل قبل ما الإجراء يتنفّذ، وهو `PreToolUse`.",
+  "استنى أسئلة عن الـ exit codes: exit 2 بيمنع ومعاه stderr feedback، وexit 0 بيسيب القرار للـ permissions العادية، والأكواد التانية بتعتمد على JSON صالح في stdout.",
+  "أسئلة الـ matcher بتختبر قاعدة الحروف: الحروف العادية = أسماء مطابقة تمامًا، وأي حاجة تانية بتخليه regex."
+ ],
+ "kc": [
+  [
+   "Hook كنقطة تحكم حتمية (deterministic)",
+   "الـ hook هو handler بتسجّله على lifecycle event. Claude Code بيشغّله كل مرة الـ event ده يحصل، بغض النظر الموديل كان ناوي على إيه. والـ hook على event بيحصل قبل ما الإجراء يتنفّذ يقدر يرفض الإجراء ده، فالسياسة المكتوبة بتتحوّل لفحص بيشتغل دايمًا."
+  ]
+ ],
+ "obj": [
+  "سمّي الـ hook events اللي بتحصل حوالين كل tool call وكل turn وكل session",
+  "فرّق بين الـ hook events اللي تقدر توقف إجراء واللي بتراقبه بس بعد ما يحصل",
+  "اكتب matchers بتستخدم أسماء مطابقة تمامًا أو regular expressions عشان تستهدف tools معينة",
+  "اختار نوع handler ومكان settings لـ hook بيعمل guardrail",
+  "اقرا اسم الـ tool والـ arguments اللي PreToolUse hook بيستلمهم",
+  "امنع tool call بـ exit code 2 واعرف الأكواد 0 والتانية بتعمل إيه",
+  "رجّع قرار deny أو ask أو allow منظّم (structured)، واعرف حدود الـ allow",
+  "اكتب نفس الـ guardrail كـ callback في Agent SDK"
+ ],
+ "kc_en": [
+  [
+   "Hook as a deterministic control point",
+   "A hook is a handler that you register against a lifecycle event. Claude Code runs it every time that event fires, whatever the model intended. A hook on an event that fires before an action takes effect can refuse that action, so a written policy becomes a check that always runs."
+  ]
+ ],
+ "obj_en": [
+  "Name the hook events that fire around each tool call, each turn and each session",
+  "Tell which hook events can stop an action and which only observe it after the fact",
+  "Write matchers that use exact names or regular expressions to target specific tools",
+  "Choose a handler type and a settings location for a guardrail hook",
+  "Read the tool name and arguments a PreToolUse hook receives",
+  "Block a tool call with exit code 2 and know what exit 0 and other codes do",
+  "Return a structured deny, ask or allow decision, and know the limits of allow",
+  "Write the same guardrail as an Agent SDK callback"
+ ]
+}

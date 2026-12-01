@@ -1,0 +1,157 @@
+{
+ "code": "5.4",
+ "summary": "Claude بيحاسب بالـ **token** بالدولار الأمريكي لكل مليون token (MTok)، بأسعار منفصلة للـ input والـ output، والـ output بيكلّف خمس أضعاف الـ input على كل model. request على Sonnet 5.5 بـ 10,000 input و2,000 output tokens بيكلّف $0.02 لكل جانب. الـ input بيشمل الـ system prompt وتعريفات `tools` وblocks الـ tool_use والـ tool_result، فكتالوج tools كبير بتدفع تمنه في كل turn.\n\nفيه modifiers بتغيّر السعر: الـ **batch** بيقسم أسعار الـ input والـ output على اتنين، والـ fast mode بيضاعف Opus 5.5 لـ $8 و$40، والـ `inference_geo` الـ US-only بيضيف 1.1x، ومضاعفات الـ cache بتتجمع مع الـ batch. الـ Fast mode بيتجمع مع الـ caching والـ data residency بس مش مع الـ batch. وwindow الـ 1M بتتحاسب بالسعر العادي.\n\nالـ `count_tokens` بيرجّع `input_tokens` ببلاش (وله RPM limit خاص بيه) بس بيتجاهل الـ caching، وبيرفض معظم الـ server tools والـ MCP connector ومصادر url أو file، وبيعتمد على الـ model. الـ tokenizers الأحدث بتدّي حوالي 30 في المية tokens زيادة.\n\nمع **prompt caching**، الـ input بينقسم لـ `cache_read_input_tokens` و`cache_creation_input_tokens` و`input_tokens` الغير مخزّنة، وكل واحد بيتحاسب لوحده؛ اجمع التلاتة. الـ Writes بتكلّف 1.25x (5 دقايق) أو 2x (ساعة)؛ والـ reads 0.1x (0.05x على Opus 5.5، و0.025x على Fable 5.1). حط الـ breakpoints على محتوى ثابت (4 كحد أقصى)، فوق الحد الأدنى للطول، واستهدف hit rate أعلى من حوالي 80%.",
+ "decisions": [
+  [
+   "request على Sonnet 5.5 بـ 10,000 input و2,000 output tokens؛ قارن التكلفة",
+   "متساويين، حوالي $0.02 لكل واحد: الـ output بسعر خمس أضعاف الـ input ($2 مقابل $10 لكل MTok)."
+  ],
+  [
+   "أنهي تركيبة أسعار مش مسموحة",
+   "الـ fast mode مع الـ Batch API. الـ fast mode بيتجمع مع الـ caching والـ data residency؛ والـ batch بيتجمع مع مضاعفات الـ cache."
+  ],
+  [
+   "count_tokens على prompt بـ 50,000 token وفيه cache breakpoint على prefix متخزّن أصلاً",
+   "بيرجّع حجم الـ input كامل؛ الـ caching مش بيتطبق وقت العد."
+  ],
+  [
+   "نموذج التكلفة محتاج إنفاق دقيق بعد ما الـ prompt caching اشتغل",
+   "استخدم `input_tokens` و`cache_creation_input_tokens` و`cache_read_input_tokens` و`output_tokens`، كل واحد بسعره."
+  ],
+  [
+   "الـ logs بتورّي input_tokens بـ 50 مع إنه اتبعت document متخزّن بـ 200,000 token",
+   "سجّل حقول الـ input التلاتة كلها؛ الإجمالي 200,050."
+  ],
+  [
+   "الـ cache بيخلص بين bursts بينها 8 لـ 10 دقايق",
+   "ظبّط الـ cache_control TTL على `1h`؛ الـ entry الافتراضي بـ 5 دقايق بيخلص."
+  ],
+  [
+   "agent loop turns بينها ثواني بيقرا 35% بس من الـ cache والـ system prompt بيبدأ بالوقت",
+   "انقل الـ timestamp بعد آخر block ثابت عشان الـ prefix يفضل مطابق."
+  ],
+  [
+   "system prompt بـ 400 token معلّم بـ cache_control على Sonnet 5.5، وcache_creation_input_tokens دايماً 0",
+   "الـ prefix أقل من الحد الأدنى 512 token، فبيتعالج من غير caching ومن غير error."
+  ],
+  [
+   "assistant حساس للـ latency محتاج cache يكون دايماً دافي قبل ما المستخدمين يتكلموا",
+   "ابعت request pre-warm دوري بـ `max_tokens: 0` فيه الـ prefix والـ breakpoint."
+  ],
+  [
+   "أنهي تغيير واحد بيبطّل caches الـ tools والـ system والـ messages",
+   "تعديل تعريف tool؛ أما tool_choice أو الصور فبتأثر على طبقة الـ messages بس."
+  ]
+ ],
+ "terms": [
+  [
+   "سعر الـ output مقارنةً بسعر الـ input؟",
+   "خمس أضعاف على كل model."
+  ],
+  [
+   "خصم الـ Batch API؟",
+   "بيقسم سعر الـ input والـ output على اتنين."
+  ],
+  [
+   "الـ inference_geo بقيمة US-only على Claude 4.6 وأحدث؟",
+   "بيضيف 1.1x على كل فئة tokens."
+  ],
+  [
+   "تكلفة كتابة الـ cache حسب الـ TTL؟",
+   "1.25x من سعر الـ input الأساسي للـ 5 دقايق، و2x للساعة."
+  ],
+  [
+   "سعر قراءة الـ cache؟",
+   "0.1x على معظم الـ models، و0.05x على Opus 5.5، و0.025x على Fable 5.1."
+  ],
+  [
+   "الحد الأدنى لطول الـ prefix اللي ينفع يتخزّن؟",
+   "512 token (Fable 5.1 وMythos 5.1 وOpus 5.5 وOpus 5 وSonnet 5.5)؛ و1,024 (Opus 4.8 وSonnet 5)؛ و4,096 (Haiku 4.5)."
+  ],
+  [
+   "أقصى عدد cache breakpoints؟",
+   "أربعة."
+  ],
+  [
+   "أنهي حقول usage بتتحسب على ITPM؟",
+   "`input_tokens` و`cache_creation_input_tokens` على معظم الـ models؛ أما `cache_read_input_tokens` فلا."
+  ],
+  [
+   "أنهي endpoint بيعرض استخدام الـ tokens على مستوى الـ org وبيحتاج أنهي key؟",
+   "`/v1/organizations/usage_report/messages`، بـ Admin API key؛ بـ buckets من 1m أو 1h أو 1d."
+  ],
+  [
+   "إيه الـ cache hit rate الصحي؟",
+   "الـ agent loops بتقرا median بـ 84%؛ لو أقل من حوالي 80% يبقى فيه حاجة بتكسر الـ cache."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "سجّل input_tokens لوحده عشان تعرف حجم الـ input.",
+   "why": "مع الـ caching هو بيغطي الـ tokens الغير مخزّنة بعد آخر breakpoint بس.",
+   "fix": "اجمع `cache_read_input_tokens` و`cache_creation_input_tokens` و`input_tokens`."
+  },
+  {
+   "trap": "count_tokens بيورّيك هتدفع كام بعد الـ cache hits.",
+   "why": "بيتجاهل الـ caching وبيرجّع حجم الـ input الخام.",
+   "fix": "استخدمه لحجم الـ input وتقديرات التكلفة؛ واقرا حقول usage للفاتورة الفعلية."
+  },
+  {
+   "trap": "الـ TTL بتاع الساعة دايماً أحسن قيمة.",
+   "why": "بيكتب بـ 2x؛ ومع فجوات بالثواني الـ entry بتاع الـ 5 دقايق عمره ما بيخلص وبيبقى أرخص بحوالي 15% لكل task.",
+   "fix": "حوّل للساعة لما أكتر من حوالي فجوة من كل 20 تقع بين 5 دقايق وساعة."
+  },
+  {
+   "trap": "حط الـ breakpoint على آخر رسالة من المستخدم أو على timestamp.",
+   "why": "المحتوى المتغير بيعمل cache key جديد، فكل request بيكتب ومفيش hit أبداً.",
+   "fix": "حطه على آخر block بيفضل زي ما هو."
+  },
+  {
+   "trap": "الـ context الطويل جداً بيكلّف سعر أعلى لكل token.",
+   "why": "Claude 4.6 وأحدث بيحاسبوا الـ 1M window كلها بالسعر العادي.",
+   "fix": "الـ requests الطويلة بتكلّف أكتر لأن فيها tokens أكتر بس."
+  },
+  {
+   "trap": "الـ fast mode ينفع يتستخدم مع الـ Batch API للتوفير.",
+   "why": "الـ fast mode مينفعش يتجمع مع الـ batch.",
+   "fix": "اختار الـ batch لخصم 50% أو الـ fast mode للسرعة، مش الاتنين."
+  }
+ ],
+ "tips": [
+  "أسئلة حسابات التكلفة بتعتمد على إن الـ output بـ 5x الـ input وعلى جمع حقول الـ input التلاتة.",
+  "أسئلة الـ cache بتوصف عَرَض (صفر creation tokens، أو hit rate واطي، أو entries بتخلص) وبتسأل عن السبب: الحد الأدنى للطول أو prefix بيتغير أو الـ TTL.",
+  "اعرف أنهي modifiers بتتجمع: الـ caching مع الـ batch، والـ fast mode مع الـ caching والـ data residency، بس الـ fast mode مع الـ batch أبداً."
+ ],
+ "kc": [
+  [
+   "إجمالي الـ input من تلات أجزاء",
+   "الـ prompt caching بيخلّي الـ request يعيد استخدام نسخة متخزّنة من prefix بتنتهي عند cache breakpoint معلّم. عشان كده الـ response بيبلّغ عن الـ input بتاعه في تلات حقول منفصلة، وكل حقل بيتحاسب بسعره: tokens اتقرت من الـ cache، وtokens اتكتبت في الـ cache، وtokens مش متخزّنة بعد آخر breakpoint. مش هتعرف حجم الـ input الحقيقي ولا تكلفته الحقيقية غير لما تجمع التلاتة."
+  ]
+ ],
+ "obj": [
+  "قدّر تكلفة request من عدد الـ input والـ output tokens بتاعته وأسعار الـ model لكل مليون token",
+  "اشرح إزاي خصم الـ batch والـ fast mode والـ US-only inference ومضاعفات الـ cache بتغيّر السعر، وأنهي منهم بيتجمع مع بعض",
+  "عُدّ الـ input tokens بتاعة request بـ count_tokens endpoint قبل ما تبعته، بما فيه لما تقارن الـ tokenizers في migration",
+  "طابق الإنفاق الفعلي من حقول usage في كل response ومن Usage and Cost Admin API، واقراها جنب الـ rate limits بتاعتك",
+  "اشرح إزاي prefix في الـ prompt بيبقى cache hit وأنهي تغييرات بتبطّله",
+  "حط cache_control breakpoints على محتوى ثابت فوق الحد الأدنى لطول الـ cache عند الـ model",
+  "اختار بين الـ TTL بتاع 5 دقايق والساعة حسب تكلفة الكتابة وعدد القراءات والفجوات بين الـ requests",
+  "قِس الـ cache hit rate من حقول usage واكتشف الـ cache المكسور"
+ ],
+ "kc_en": [
+  [
+   "Three-part input total ",
+   "Prompt caching lets a request reuse a stored copy of a prompt prefix that ends at a marked cache breakpoint. Because of that, a response reports its input in three separate fields, and each field is billed at its own rate: tokens read from cache, tokens written to cache, and uncached tokens after the last breakpoint. You only get the real input size, and the real input cost, by adding all three."
+  ]
+ ],
+ "obj_en": [
+  "Estimate the cost of a request from its input and output token counts and the model's per-million-token prices",
+  "Explain how the batch discount, fast mode, US-only inference and cache multipliers change the rate, and which of them combine",
+  "Count a request's input tokens with the count_tokens endpoint before sending it, including when you compare tokenizers for a migration",
+  "Reconcile actual spend from the usage fields on each response and from the Usage and Cost Admin API, and read them next to your rate limits",
+  "Explain how a prompt prefix becomes a cache hit and which changes invalidate it",
+  "Place cache_control breakpoints on stable content above the model's minimum cacheable length",
+  "Choose between the 5-minute and 1-hour TTL from write cost, read count and the gaps between requests",
+  "Measure cache hit rate from the usage fields and spot a broken cache"
+ ]
+}

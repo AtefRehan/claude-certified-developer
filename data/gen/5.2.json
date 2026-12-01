@@ -1,0 +1,41 @@
+{
+ "code": "5.2",
+ "summary": "Every Claude API feature is an HTTPS request to a path under `https://api.anthropic.com`, with a JSON body. Most traffic goes to `POST /v1/messages`; other paths cover token counting (`/v1/messages/count_tokens`), batches (`/v1/messages/batches`), listing models (`GET /v1/models`) and file upload. A raw call must send `x-api-key` (or `Authorization: Bearer`), `anthropic-version` with a dated value such as `2023-06-01`, and `content-type: application/json`. Omitting `anthropic-version` fails even with a good key.\n\nThe official **SDKs** (Python, TypeScript, C#, Go, Java, PHP, Ruby) send those headers, give typed objects, **retry** transient failures twice by default, raise typed exceptions, support streaming and auto-paginate list endpoints. Python reads `ANTHROPIC_API_KEY`; the TypeScript SDK refuses browsers unless `dangerouslyAllowBrowser` is set. Each response carries a `request-id` header, repeated as `request_id` in the error body. Size limits: Messages 32 MB, Batches 256 MB, Files 500 MB; over the limit gives 413.\n\nThe API is stateless. Streaming sets `\"stream\": true` and returns **server-sent events** on the same HTTP response, not a websocket. Order: `message_start`, blocks (`content_block_start`, deltas, `content_block_stop`), `message_delta`, `message_stop`. Concatenate `partial_json`, parse at block stop, take usage from the last `message_delta`, expect `error` events after 200, and skip `ping` and unknown events.",
+ "decisions": [
+  ["Count input tokens of an expensive prompt before running it", "Call `POST /v1/messages/count_tokens`; it returns `input_tokens` without generating a response."],
+  ["A curl call has a valid body and key but is rejected", "Check headers: it needs `x-api-key`, `anthropic-version` and `content-type: application/json`; the version header is the usual omission."],
+  ["Python service wraps SDK calls in its own 3-attempt retry loop and gets a 503", "The SDK already retries 5xx with backoff, so attempts stack; set `max_retries` to choose which layer owns retrying."],
+  ["Logs kept the error body but not headers; support needs an ID", "Use `request_id` in the error body; it repeats the `request-id` header value."],
+  ["Chat app wants follow-ups to reuse the open streaming connection", "Not how it works: the API is stateless, each turn is a new POST with full history, and its answer streams as SSE."],
+  ["Stream parser crashes calling json.loads on each partial_json", "Concatenate the fragments per block index and parse once at `content_block_stop`."],
+  ["Service treats HTTP 200 as success but stores truncated streamed answers", "An `error` event can arrive inside the stream after the 200; watch for it and discard partial content."],
+  ["Billing job sums output tokens from every message_delta and overreports", "Usage in `message_delta` is a running total; use the last event's value."],
+  ["Handler drops the stream on an unrecognized event type", "Skip unknown events gracefully; new event types may be added under the versioning policy."],
+  ["Long non-streaming call with large max_tokens times out", "Use streaming; `get_final_message()` returns the same complete Message as `create()`."]
+ ],
+ "terms": [
+  ["Which endpoint creates a message and which HTTP method?", "`POST /v1/messages`."],
+  ["Which endpoint submits a batch?", "`POST /v1/messages/batches`."],
+  ["Three required headers for a raw call?", "`x-api-key`, `anthropic-version` (e.g. `2023-06-01`) and `content-type: application/json`."],
+  ["When do you add anthropic-workspace-id?", "When a key spans several workspaces."],
+  ["Request body size limits by endpoint?", "Messages and Token Counting 32 MB, Message Batches 256 MB, Files API 500 MB."],
+  ["Which env var does the Python client read?", "`ANTHROPIC_API_KEY`."],
+  ["How do list endpoints paginate?", "`limit` and `page` cursor; response has `data` and `next_page` (null at the end); SDK iterators follow it."],
+  ["What does delta.type input_json_delta carry?", "`partial_json` string fragments of a tool's arguments; not valid JSON alone."],
+  ["What ends each thinking block in a stream?", "A single `signature_delta`, used to verify the block is intact."],
+  ["Raw iterator versus helper for streaming?", "`create(..., stream=True)` gives raw events with less memory; `messages.stream(...)` adds `text_stream` and `get_final_message()`/`finalMessage()`."]
+ ],
+ "traps": [
+  {"trap": "Streaming needs a websocket for the follow-up message.", "why": "The Messages API is stateless; streaming just changes how one response arrives over HTTP.", "fix": "Send a new POST with full history each turn and read SSE."},
+  {"trap": "The SDK is a different API from REST, so REST knowledge does not carry over.", "why": "Each SDK method wraps one endpoint with the same parameter names.", "fix": "`client.messages.create` is `POST /v1/messages`."},
+  {"trap": "Sum output_tokens across all message_delta events for the total.", "why": "Each is a running total, so summing overcounts.", "fix": "Take the value from the last `message_delta`."},
+  {"trap": "A 200 OK means a streamed call worked.", "why": "The status line is sent first; failures arrive as `event: error` in the stream.", "fix": "Handle error events such as `overloaded_error` and discard partial content."},
+  {"trap": "The request ID exists only in the response header.", "why": "It is repeated as `request_id` in the error body.", "fix": "Log the error body to trace the call."},
+  {"trap": "Throw on unknown stream events to stay strict.", "why": "The API may add event types under its versioning policy.", "fix": "Ignore `ping` and unknown events."}
+ ],
+ "tips": [
+  "Questions map an SDK method or a task to its endpoint and ask which headers a raw HTTP call needs.",
+  "SSE questions test event order, delta types, partial_json assembly and cumulative usage.",
+  "Retry questions test that the SDK already retries 5xx twice and that stacking your own loop multiplies attempts."
+ ]
+}

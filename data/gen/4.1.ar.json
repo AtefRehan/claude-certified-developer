@@ -1,0 +1,159 @@
+{
+ "code": "4.1",
+ "summary": "لما call بتاع Claude API يفشل، الفشل نفسه بيقولك المشكلة عند مين. أي status من نوع 4xx معناه إن الـ request أو الـ key أو الـ account أو الـ payload فيه غلط، فلو بعتّه تاني زي ما هو هيفشل تاني. أما 500 أو 504 أو 529 أو 429 مؤقتة، فمعناه إن نفس الـ request ممكن ينجح بعدين، فتعمل retry مع backoff. الـ Error body بيبقى JSON فيه object اسمه `error` على المستوى الأعلى جواه `type` و`message`، وكمان `request_id` بيجي برضه في header اسمه `request-id`. سجّله (log) لأن الـ support هيحتاجه.\n\nالـ SDKs الرسمية بتعمل **retry** لوحدها لأخطاء الاتصال والـ rate limits وأخطاء 5xx مرتين بشكل افتراضي مع exponential backoff، وبتحترم `retry-after`. `max_retries` بيغير ده أو بيقفله، ولو لفّيت الـ call في loop بتاعك هتضاعف عدد المحاولات. اختار واحد من أربع طرق للتعافي: غيّر الـ request (400، 401، 402، 403، 404، 413)، أو استنى الـ SDK (429 مع `retry-after`، 500، 529)، أو غيّر الـ transport (504 أو الـ calls الطويلة: استخدم streaming أو Message Batches)، أو وقّف وصعّد المشكلة. الـ 413 بتتكلم عن الحجم بالـ bytes، مش عن الـ model. الـ **spend-cap 429** مفيهاش `retry-after` وفيها `error.details.error_code` بقيمة `enforced_spend_limit_reached`. وأي 400 بتبدأ بـ \"You have reached your specified API usage limits\" يبقى ده spend limit إنت اللي حطيته. وكود 200 مش دليل على النجاح: الـ streams ممكن تفشل في النص، و`stop_reason` أو `end_turn` فاضي ممكن يكشفوا bugs في الـ integration.",
+ "decisions": [
+  [
+   "الـ response بتاع 429 فيه header اسمه retry-after والكود بيعمل retry في loop سريعة",
+   "اقرا retry-after واستنى على الأقل المدة دي، وزوّد الـ backoff لو 429 اتكررت. الـ SDK بيعمل كده أصلاً بشكل افتراضي."
+  ],
+  [
+   "429 rate_limit_error مستمرة، ومفيهاش retry-after، وerror.details.error_code هو enforced_spend_limit_reached",
+   "وقّف الـ retry وصعّد المشكلة: انقل لـ tier أعلى أو استنى لحد ما الوصول يرجع. كتر الـ retries أو تغيير الـ body مش هينفع."
+  ],
+  [
+   "400 invalid_request_error بتبدأ بـ 'You have reached your specified API usage limits'",
+   "ده spend limit إنت حاطه على الـ organization أو الـ workspace. ارفعه أو شيله؛ تعديل الـ request ملوش أي تأثير."
+  ],
+  [
+   "413 request_too_large على call فيه كذا document كبير",
+   "صغّر الـ payload لتحت حد الـ endpoint (32 MB للـ Messages). الـ retry أو تغيير الـ model أو max_tokens مش هيفيد."
+  ],
+  [
+   "504 timeout_error أو call مش streaming بـ max_tokens كبير وبيعلّق",
+   "غيّر الـ transport: استخدم الـ streaming Messages API (أو Message Batches API). الـ calls غير الـ streaming اللي متوقع تعدي 10 دقايق لازم تبقى streaming."
+  ],
+  [
+   "اتنين workers بيعدلوا نفس الـ resource وواحد منهم أخد 409 conflict_error",
+   "حل الـ conflict الأول (مثلاً شغّل الـ jobs المتداخلة واحدة ورا التانية)، وبعدين اعمل retry. الـ retry الأعمى هيكرر نفس الـ conflict."
+  ],
+  [
+   "400 بتقول إن thinking blocks مينفعش تتعدل، وبتبدأ من messages.1.content.0",
+   "الـ integration غيّر أو رتّب تاني أو فلتر الـ thinking blocks. ابعت رسالة الـ assistant راجعة زي ما هي من غير تعديل."
+  ],
+  [
+   "500 api_error لسه موجودة بعد retries بتاعة الـ SDK",
+   "مفيش حاجة في الـ request سببتها. سجّل الـ request ID وافتح support ticket بدل ما تعمل loop تاني."
+  ],
+  [
+   "الـ traffic زاد تلات أضعاف في دقايق، والاستخدام تحت الـ limit المنشور، وظهرت 429",
+   "الـ acceleration limits مسكت الزيادة الحادة. زوّد الـ traffic بالتدريج وخلّي الاستخدام ثابت."
+  ],
+  [
+   "status 200 بس end_turn فاضي بعد tool results، 2-3 tokens",
+   "ده bug في الـ integration: اتضاف text block بعد tool_result. ابعت رسالة user فيها blocks من نوع tool_result بس."
+  ]
+ ],
+ "terms": [
+  [
+   "الـ SDK بيعمل retry للأعطال المؤقتة كام مرة افتراضياً؟",
+   "مرتين، مع exponential backoff، وبيحترم `retry-after`."
+  ],
+  [
+   "أنهي setting بيغير أو بيقفل الـ retries بتاعة الـ SDK؟",
+   "`max_retries` على الـ client."
+  ],
+  [
+   "شكل الـ API error body إيه؟",
+   "JSON فيه `error` object على المستوى الأعلى جواه `type` و`message`، وكمان `request_id`."
+  ],
+  [
+   "الـ request ID بيظهر فين؟",
+   "في الـ response header اسمه `request-id` (وكمان كـ `request_id` في الـ error body)؛ والـ SDKs بتعرضه كـ `_request_id`."
+  ],
+  [
+   "أنهي statuses معناها إن الـ request لازم يتغير، مش يتعمل له retry؟",
+   "400 و401 و402 و403 و404 و413."
+  ],
+  [
+   "أنهي statuses معناها استنى وأعد المحاولة؟",
+   "429 مع `retry-after`، و500 و529 (والـ 504 محتاجة streaming أو batches)."
+  ],
+  [
+   "أنهي 4xx بتتعمل لها retry بس بعد ما تحل سببها؟",
+   "409 `conflict_error`."
+  ],
+  [
+   "إزاي بتفرّع (branch) على الأخطاء في كود الـ SDK؟",
+   "على الـ exception class (مثلاً `anthropic.NotFoundError`)، الأكثر تحديداً الأول، ومش على نص الرسالة أبداً. الـ Go بيستخدم `*anthropic.Error` واحد و`StatusCode`."
+  ],
+  [
+   "إيه معنى stop_reason بقيمة max_tokens؟",
+   "الـ limit بتاعك قطع الـ output، وممكن يسيب tool_use block ناقص؛ اعمل retry بـ `max_tokens` أعلى."
+  ],
+  [
+   "تعمل إيه لما stop_reason يبقى refusal؟",
+   "مفيش bug في الـ integration: اقرا `stop_details` واعمل retry على fallback model."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الـ 400 invalid_request_error يستاهل نعمل لها retry كام مرة احتمال تكون مؤقتة.",
+   "why": "الـ request نفسه اتقفل قبل ما الـ model يطلّع أي حاجة، فنفس الـ body هيفشل تاني على طول.",
+   "fix": "اقرا الـ message، ولاقي الجزء الغلط في الـ request، وغيّره."
+  },
+  {
+   "trap": "أعمل exponential-backoff loop بتاعي حوالين call الـ SDK عشان أبقى مطمّن.",
+   "why": "الـ SDK أصلاً بيعمل retry لـ 5xx والـ rate limits وأخطاء الاتصال مرتين، فالمحاولات بتتضاعف.",
+   "fix": "ظبّط `max_retries` على عدد المحاولات اللي عايزها، وحط الـ handling بتاعك على أخطاء 4xx."
+  },
+  {
+   "trap": "أي 429 معناها استنى retry-after وجرّب تاني.",
+   "why": "الـ 429 بتاعة spend-cap على الـ tier مفيهاش retry-after وهتفضل تفشل لحد ما الوصول يرجع.",
+   "fix": "شوف `error.details.error_code`؛ لو `enforced_spend_limit_reached` وقّف وصعّد."
+  },
+  {
+   "trap": "الـ 413 ممكن تتحل بتقليل max_tokens أو بالتحويل لـ model بـ context أكبر.",
+   "why": "الـ 413 بتتكلم عن حجم الـ request بالـ bytes، وبتتقفل قبل ما توصل للـ model.",
+   "fix": "صغّر الـ payload لتحت حد الحجم بتاع الـ endpoint."
+  },
+  {
+   "trap": "HTTP 200 معناها الـ call نجح.",
+   "why": "الـ stream ممكن يطلّع error event بعد الـ 200، والـ 200 ممكن يشيل refusal أو max_tokens أو end_turn فاضي.",
+   "fix": "راقب الـ stream error events وافحص `stop_reason`."
+  },
+  {
+   "trap": "لما Claude مش بيتصرف على نتيجة tool، يبقى الـ model هو الغلطان.",
+   "why": "التعليمات اللي كودك بيحطها جوه محتوى tool_result بتتعامل على إنها ممكن تكون مش موثوقة.",
+   "fix": "خلّي نتايج الـ tool بيانات بس، وحط التعليمات في user turn بعد الـ tool_result."
+  }
+ ],
+ "tips": [
+  "الأسئلة بتديك status code مع header (retry-after، error_code) وبتسأل: تصلّح الـ request ولا تستنى ولا تغيّر الـ transport ولا تصعّد.",
+  "دوّر على الدليل اللي بيفرّق بين حالات شبه بعض: 429 مع retry-after وبدونه، ورسالة الـ 400 بتاعة spend-limit.",
+  "أسئلة الـ root-cause بتسأل إذا كانت المشكلة في طبقة الـ integration ولا في output الـ model؛ الـ error body أو tool_result فيه is_error بيشاور على الـ integration."
+ ],
+ "kc": [
+  [
+   "أصل الخطأ هو اللي بيحدد طريقة التعافي",
+   "الـ 4xx معناها إن الـ request أو الـ key أو الـ account أو الـ payload لازم يتغير قبل ما ينجح. أما الـ 5xx أو 429 المؤقتة فمعناها إن نفس الـ request ممكن ينجح بعدين، فتعمل له retry مع backoff. لو اخترت المجموعة الغلط يا إما هتفضل في loop للأبد يا إما هتضيّع وقت في تصليح كود كان سليم."
+  ]
+ ],
+ "obj": [
+  "صنّف أي Claude API error إنه يتصلّح في الـ request ولا يتعمل له retry، من الـ status code وtype الخطأ",
+  "توقّع إيه اللي الـ SDK بيعمل له retry لوحده، وظبّط `max_retries` بشكل مقصود",
+  "حل أعطال 413 والـ timeout بتغيير حجم الـ payload أو الـ transport، مش بالـ retry",
+  "فرّق بين rate-limit 429 وacceleration 429 وspend-cap 429 وspend-limit 400، واختار التعافي المناسب لكل واحدة",
+  "اختار بين تغيير الـ request واستنى الـ SDK وتغيير الـ transport والتصعيد، بناءً على الدليل في الـ call اللي فشل",
+  "اقرا الـ status وtype الخطأ والـ request ID والـ headers بتاعة call فشل، عشان تسمّي نوع الفشل وتحدد إذا كانت المشكلة في طبقة الـ integration ولا في output الـ model",
+  "اقرا رسالة الـ 400 على إنها مؤشر لكود الـ integration اللي بنى الـ request الغلط",
+  "استخدم stop_reason وstream error events عشان تلاقي الأعطال الصامتة اللي بترجّع HTTP 200",
+  "شخّص الـ end_turn الفاضي وصلّحه في بنية الرسائل"
+ ],
+ "kc_en": [
+  [
+   "Error origin decides recovery ",
+   "A 4xx means the request, key, account or payload must change before it can succeed. A 5xx or a temporary 429 means the same request may succeed later, so you retry it with backoff. Picking the wrong group either loops forever or wastes time fixing code that was fine."
+  ]
+ ],
+ "obj_en": [
+  "Sort any Claude API error into fix-the-request or retry from its status code and error type",
+  "Predict what the SDK retries on its own and configure max_retries deliberately",
+  "Resolve 413 and timeout failures by changing payload size or transport, not by retrying",
+  "Tell a rate-limit 429, an acceleration 429, a spend-cap 429 and a spend-limit 400 apart and pick the recovery for each",
+  "Choose between changing the request, waiting for the SDK, changing transport and escalating, based on the evidence in a failed call",
+  "Read a failed call's status, error type, request ID and headers to name the failure mode and decide whether the integration layer or the model's output is at fault",
+  "Read a 400 message as a pointer to the integration code that built the bad request",
+  "Use stop_reason and stream error events to find silent failures that return HTTP 200",
+  "Diagnose an empty end_turn response and fix it in the message structure"
+ ]
+}

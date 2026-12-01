@@ -1,0 +1,157 @@
+{
+ "code": "5.3",
+ "summary": "كل اختيار model بيوازن بين القدرة والسرعة والتكلفة. الأربع tiers الحالية كلها بتتعامل مع input نص وصور، وvision وtool use، فالسؤال هو بأي جودة وسرعة وبأي سعر. **Claude Fable 5.1** هو الأقدر، للـ agents اللي بتشتغل ساعات والـ deep research. **Opus 5.5** هو نقطة البداية لمعظم الـ workloads: autonomous coding وrefactors كبيرة وcomputer use. **Sonnet 5.5** بيوازن بين السرعة والقدرة. **Haiku 4.5** عنده أقل latency وأقل سعر، وwindow بـ 200K وmax output 64K (الباقي 1M و128K)، وهو الـ tier الوحيد اللي بيستخدم extended thinking بدل adaptive.\n\nابدأ بـ model صغير واطلع لفوق في الـ prototyping والـ latency الضيقة والشغل البسيط عالي الحجم؛ وابدأ بـ model قدير ونزّل لتحت لما الدقة أهم من التكلفة. اللي بيحسم الموضوع هو الـ evals، وقارن التكلفة لكل task مكتمل. الـ **Effort** (`output_config.effort`: `low` و`medium` و`high` و`xhigh` و`max`) بيظبط صرف الـ tokens على model واحد؛ وOpus 5.5 الافتراضي بتاعه `medium`، ومعظم الباقي `high`، وHaiku 4.5 مفيهوش effort. الـ **Fast mode** بيدّي لحد 2.5x من الـ output tokens في الثانية على Opus 5.5 وOpus 5 وOpus 4.8 بسعر أعلى (Opus 5.5: $8 و$40 مقابل $4 و$20 لكل MTok).\n\nعلى الـ models الأحدث، الـ `budget_tokens` والـ thinking بقيمة `disabled` وقيم الـ sampling الغير افتراضية والـ prefill والـ `tool_choice` المُجبر بترجّع 400. والكسور الصامتة منها leading thinking block، مع إن `display` الافتراضي بقى `omitted`.",
+ "decisions": [
+  [
+   "widget دعم chat في الوقت الفعلي، أقل من ثانية، حجم كبير، ميزانية ضيقة",
+   "ابدأ بـ Claude Haiku 4.5: أقل latency وأقل سعر."
+  ],
+  [
+   "ملايين الرسائل القصيرة والبسيطة لتصنيفها في الوقت الفعلي",
+   "Haiku 4.5، الـ tier بتاع الـ real-time والحجم الكبير والحساسية للتكلفة."
+  ],
+  [
+   "coding agent مستقل بيشتغل كذا ساعة على refactors كبيرة",
+   "الـ Opus tier بـ effort من نوع `xhigh` (Opus 4.8 في سؤال الامتحان)؛ الـ `xhigh` هو أحسن إعداد لمعظم شغل الـ coding والـ agentic على Opus 4.8 وOpus 4.7."
+  ],
+  [
+   "Opus 5.5 لسه مش كفاية عند xhigh أو max في شغل agentic طويل الأمد",
+   "اطلع لـ Claude Fable 5.1."
+  ],
+  [
+   "التكلفة عالية بس الجودة تمام",
+   "قلّل الـ effort على الـ model اللي بتستخدمه أصلاً."
+  ],
+  [
+   "ترقية opus-4-6 لـ opus-4-8 بقت بتفشل بـ 400 على thinking enabled مع budget_tokens",
+   "حوّل لـ `{type: \"adaptive\"}` ووجّه عمق التفكير بـ `output_config.effort`."
+  ],
+  [
+   "الفريق ظبّط display بقيمة omitted على Sonnet 4.6 عشان يقلّل الفاتورة",
+   "اللي بيتحسن بس هو latency أول text token؛ والـ thinking tokens لسه بتتحاسب."
+  ],
+  [
+   "الانتقال من Opus 4.8 لـ 5.5 والردود فاضية رغم إن الـ status 200",
+   "الكود بيقرا content[0]، واللي بقى thinking block فاضي؛ اختار الـ blocks بـ `type` بتاعها."
+  ],
+  [
+   "محتاج thinking budget بالظبط بأقل سعر لكل token",
+   "Haiku 4.5: بيرفض adaptive وبيدعم extended thinking بـ `budget_tokens`."
+  ],
+  [
+   "router بيعمل fallback من Opus 5.5 لـ Sonnet 5.5 في نص المحادثة",
+   "الـ thinking blocks بتاعة Opus 5.5 بتتشال من غير error ومش بتتحاسب، فالـ model بيشتغل من غير التفكير السابق."
+  ]
+ ],
+ "terms": [
+  [
+   "أنهي tier هو الأقدر؟",
+   "Claude Fable 5.1."
+  ],
+  [
+   "الـ context window والـ max output بتاعين Haiku 4.5؟",
+   "200K context و64K max output؛ والتلات tiers التانيين 1M و128K."
+  ],
+  [
+   "مستويات الـ effort الخمسة؟",
+   "`low` و`medium` و`high` و`xhigh` و`max`."
+  ],
+  [
+   "الـ effort الافتراضي لـ Opus 5.5 مقابل معظم الـ models؟",
+   "Opus 5.5 الافتراضي `medium`؛ ومعظم الـ models الافتراضي `high`."
+  ],
+  [
+   "أنهي model مش بيدعم effort؟",
+   "Claude Haiku 4.5."
+  ],
+  [
+   "أنهي models بتدعم الـ fast mode؟",
+   "Opus 5.5 وOpus 5 وOpus 4.8؛ أما Opus 4.7 فبيرفضه."
+  ],
+  [
+   "سعر الـ fast mode على Opus 5.5؟",
+   "$8 للـ input و$40 للـ output لكل MTok، ضعف السعر العادي $4 و$20."
+  ],
+  [
+   "مدى budget_tokens الصالح في extended thinking؟",
+   "على الأقل 1,024 وأقل من `max_tokens`؛ هو هدف مش حد صارم."
+  ],
+  [
+   "إيه قيم display وأنهي واحدة هي الافتراضية على Opus 5.5؟",
+   "`summarized` و`omitted` و`updates` (beta)؛ و`omitted` هو الافتراضي على Opus 5.5 وأحدث."
+  ],
+  [
+   "إيه أقل إعداد thinking في Sonnet 5.5 وإيه حدّه؟",
+   "`between_tools`؛ بيشتغل على effort من low وmedium وhigh، وبيرجّع 400 على xhigh أو max."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الـ fast mode هو نسخة أصغر وأرخص من Opus.",
+   "why": "بيشغّل نفس الـ weights على inference أسرع وتكلفته أعلى.",
+   "fix": "بيزوّد الـ output tokens في الثانية بسعر أعلى؛ والـ effort هو رافعة التكلفة."
+  },
+  {
+   "trap": "قارن الـ models بسعر الـ token.",
+   "why": "model أغلى ممكن يخلّص الـ tasks بـ tokens أو خطوات أقل.",
+   "fix": "قارن التكلفة لكل task مكتمل باستخدام evals على الـ prompts الحقيقية بتاعتك."
+  },
+  {
+   "trap": "ضبط display على omitted بيقلّل التكلفة.",
+   "why": "الـ thinking tokens لسه بتتولّد وبتتحاسب كـ output.",
+   "fix": "الـ omitted بيسرّع التسليم بس؛ استخدم effort عشان تقلّل الصرف."
+  },
+  {
+   "trap": "Sonnet هو الـ model السريع الوحيد اللي فيه tool use.",
+   "why": "كل الـ models الأربعة الحالية بتدعم tool use وvision.",
+   "fix": "اختار حسب الـ latency والسعر والقدرة، مش حسب وجود الـ feature."
+  },
+  {
+   "trap": "سيب thinking enabled مع budget_tokens لما ترقّي لـ Opus أحدث.",
+   "why": "Opus 5.5 وSonnet 5.5 وFable 5.1 وOpus 4.8 بيرفضوا الـ budgets اليدوية بـ 400.",
+   "fix": "استخدم adaptive thinking والـ effort."
+  },
+  {
+   "trap": "إجبار tool بـ tool_choice any أو tool لسه شغال على Opus 5.5 وSonnet 5.5.",
+   "why": "الـ models دي بترجّع 400 عليه.",
+   "fix": "ابعت `tool_choice: auto`، وعلّم الـ tool بـ `strict: true` وحدد في التعليمات إمتى ينادي عليه."
+  }
+ ],
+ "tips": [
+  "أسئلة السيناريو بتسمّي workload وبتتوقع الـ tier المناسب (Haiku للـ real-time عالي الحجم، وOpus لـ coding agents الطويلة، وFable لما Opus مش بيكفي).",
+  "أسئلة الـ migration بتختبر أنهي settings بقت بترجّع 400 وأنهي تغييرات صامتة، زي leading thinking block أو الـ effort الافتراضي.",
+  "الـ effort مقابل الـ fast mode: الـ effort بيغيّر كمية الشغل والتكلفة، والـ fast mode بيغيّر سرعة التسليم بس."
+ ],
+ "kc": [
+  [
+   "مقايضة القدرة والسرعة والتكلفة",
+   "كل اختيار model بيوازن بين اللي الـ model يقدر يعمله وبسرعة رده وبتكلفته. تقدر تتحرك على المقايضة دي بتغيير الـ tiers. وتقدر كمان تتحرك عليها جوه model واحد، بتغيير الـ effort أو بتشغيل الـ fast mode."
+  ]
+ ],
+ "obj": [
+  "طابق الـ workload مع الـ Claude tier المصمم له، باستخدام الـ latency والسعر والقدرة",
+  "اختار بين إنك تبدأ صغير وتطلع، أو تبدأ قدير وتنزل",
+  "استخدم إعداد الـ effort عشان توازن بين الدقة والـ tokens على model واحد",
+  "اشرح الـ fast mode بيغيّر إيه وبيكلّف قد إيه وأنهي models بتدعمه",
+  "قول أنهي models بتستخدم adaptive thinking وأنهي بتستخدم extended thinking بـ budget، وإيه اللي كل واحد بيرفضه",
+  "اختار إعداد thinking display وإنت عارف بيغيّر إيه في الـ latency والتكلفة",
+  "اذكر إعدادات الـ request اللي الـ models الأحدث بترفضها بخطأ 400",
+  "اكتشف تغييرات السلوك اللي بتكسر الكود لما تبدّل الـ model من غير ما يطلع error"
+ ],
+ "kc_en": [
+  [
+   "Capability–speed–cost tradeoff ",
+   "Every model choice weighs what the model can do, how quickly it responds and what it costs. You can move along that tradeoff by switching tiers. You can also move along it inside a single model, by changing effort or turning on fast mode."
+  ]
+ ],
+ "obj_en": [
+  "Match a workload to the Claude tier built for it, using latency, price and capability",
+  "Choose between starting small and stepping up, or starting capable and stepping down",
+  "Use the effort setting to trade thoroughness against tokens on one model",
+  "Explain what fast mode changes, what it costs and which models support it",
+  "Say which models use adaptive thinking, which use extended thinking with a budget, and what each one rejects",
+  "Choose a thinking display setting knowing what it changes for latency and cost",
+  "List the request settings that newer models reject with a 400 error",
+  "Spot behaviour changes that break code when you switch models without raising an error"
+ ]
+}

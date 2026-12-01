@@ -1,0 +1,157 @@
+{
+ "code": "2.2",
+ "summary": "موديلات Claude ليها **lifecycle** خاص بيها، منفصل عن جدول الـ release بتاعك. الموديل يا Active (مدعوم بالكامل)، يا Legacy (مفيش تحديثات وممكن يتعمله deprecate)، يا Deprecated (لسه شغال، مع بديل موصى بيه وتاريخ retirement)، يا Retired (الـ requests بتفشل). مفيش حاجة بتعيد توجيه الـ traffic، فالكود اللي لسه بيسمّي موديل retired بيبوظ. تواريخ Anthropic بتغطي بس Claude API وClaude Platform on AWS وMicrosoft Foundry؛ أما Bedrock وGoogle Cloud فبيحطوا جداولهم بنفسهم. للموديلات العامة، العملاء اللي عندهم deployments شغالة بياخدوا إشعار **60 يوم** على الأقل. اتعامل مع الـ migration بإنك تعمل audit للاستخدام في الـ Console (صفحة Usage، Export CSV حسب API key والموديل)، وتختبر البديل بدري، وتقرا migration guide بتاعه، لأن تغييرات في الـ request زي إزالة `budget_tokens` اليدوي للـ thinking ممكن ترجّع 400.\n\nكل request بيبعت header اسمه `anthropic-version`؛ وجوه النسخة الواحدة Anthropic ممكن لسه تضيف inputs اختيارية وقيم enum جديدة. تصنيفات الـ features مهمة: من غير تصنيف يعني stable، و**Beta** ممكن يتغيّر أو يتشال. للتحكم في التغيير، ابدأ الـ evals صغيرة، وضيف LLM judge بس خلّي المراجعة البشرية، وثبّت (pin) الـ callers بتوع الـ production على نسخة prompt صريحة عشان الـ rollback يبقى إنك تعمل pin تاني، واستخدم **rainbow deployments** للـ agents الـ stateful.",
+ "decisions": [
+  [
+   "job بالليل لسه بينادي موديل تاريخ retirement بتاعه عدّى الأسبوع اللي فات.",
+   "الـ requests بتفشل؛ Anthropic مش بتحط موديل تاني مكانه، فحدّث الـ model ID."
+  ],
+  [
+   "تطبيق بيخدم العملاء عن طريق Claude API وGoogle Cloud، وAnthropic أعلنت تاريخ retirement.",
+   "التاريخ ده بينطبق على Claude API؛ Google Cloud ممكن يكون ليها حالة وتاريخ مختلفين، فخطّط لكل platform لوحدها."
+  ],
+  [
+   "فريق platform لازم يلاقي فين موديل هيتعمله retire قريب لسه بيتنادى، حسب API key والموديل.",
+   "في الـ Console افتح صفحة Usage، دوس Export، وراجع الـ CSV."
+  ],
+  [
+   "بعد تغيير الـ model ID لـ Opus أحدث، النداءات بـ `budget_tokens` ثابت بترجّع 400.",
+   "غيّر لـ adaptive thinking مع بارامتر `effort` زي ما الـ migration guide بيوصف."
+  ],
+  [
+   "workflow للـ compliance مينفعش سلوكه يتغيّر من غير خطوة migration متراجعة.",
+   "حدّد الـ snapshot ID المؤرّخ بالظبط وغيّره بس في migration مقصودة ومجدولة."
+  ],
+  [
+   "نسخة prompt جديدة خلّت دقة الـ billing تنزل من 4/5 لـ 2/5.",
+   "اعمل rollback بإن الـ callers يعملوا pin لنسخة 1 تاني؛ مفيش حاجة محتاجة rebuild."
+  ],
+  [
+   "أي key في الـ workspace ممكن تنادي `agents.update` ومفيش approval workflow.",
+   "اعمل pin للـ callers بتوع الـ production على نسخة صريحة وحط الـ pin ده تحت change control؛ الـ promotion يبقى تغيير config متراجع."
+  ],
+  [
+   "تعديلات الـ prompt وتبديل الموديلات لازم تتراجع، بس الفريق معاه كام test case بس.",
+   "ابدأ eval-driven iteration دلوقتي بمجموعة صغيرة من الاستخدام الحقيقي؛ التأثيرات الكبيرة بتظهر في كام حالة."
+  ],
+  [
+   "درجات LLM-judge شكلها كويس والفريق عايز يوقف الاختبار اليدوي.",
+   "خلّي الاختبار البشري؛ البشر اكتشفوا bias في اختيار المصادر الـ evals الأوتوماتيك فاتته."
+  ],
+  [
+   "نشر تحديث لـ agents طويلة التشغيل stateful ممكن تكون في نص task.",
+   "استخدم rainbow deployments: شغّل النسخة القديمة والجديدة جنب بعض وحوّل الـ traffic تدريجيًا."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه الـ lifecycle states الأربعة للموديل؟",
+   "Active وLegacy وDeprecated وRetired."
+  ],
+  [
+   "يعني إيه deprecated مقابل retired تشغيليًا؟",
+   "الـ deprecation بيبدأ نافذة الـ migration بتاعتك؛ والـ retirement بينهيها والـ requests بتفشل."
+  ],
+  [
+   "تواريخ الـ retirement بتاعة Anthropic بتغطي أنهي platforms؟",
+   "Claude API وClaude Platform on AWS وMicrosoft Foundry."
+  ],
+  [
+   "أنهي platforms بتحط جداول retirement بتاعتها بنفسها؟",
+   "Amazon Bedrock وGoogle Cloud."
+  ],
+  [
+   "إيه الحد الأدنى للإشعار قبل ما موديل عام يتعمله retire؟",
+   "60 يوم على الأقل، للعملاء اللي عندهم deployments شغالة."
+  ],
+  [
+   "الـ header `anthropic-version` بيعمل إيه؟",
+   "بيثبّت نسخة الـ API (مثلًا 2023-06-01)؛ جوه النسخة البارامترات الموجودة بتتحافظ عليها، بس ممكن تتضاف inputs اختيارية وقيم enum."
+  ],
+  [
+   "يعني إيه feature Beta؟",
+   "ممكن يتغيّر بشكل كبير أو يتوقف؛ مش مضمون للاستخدام في الـ production."
+  ],
+  [
+   "أنهي تصنيف feature معناه stable ومنصوح بيه للـ production؟",
+   "من غير تصنيف."
+  ],
+  [
+   "الـ LLM judge بتاع Anthropic طلّع إيه، وفي كام call؟",
+   "call واحدة بـ prompt واحد بيدّي درجات من 0.0 لـ 1.0 مع pass/fail، وده كان أكتر حاجة متوافقة مع البشر."
+  ],
+  [
+   "أنهي deployment strategy Anthropic بتستخدمها لنظام الـ research بتاعها؟",
+   "Rainbow deployments."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الموديل الـ retired بيتحوّل أوتوماتيك للبديل بتاعه.",
+   "why": "مفيش حاجة بتعيد توجيه الـ traffic.",
+   "fix": "الـ requests للموديل الـ retired بتفشل لحد ما تغيّر الـ model ID."
+  },
+  {
+   "trap": "تاريخ صفحة الـ deprecations بينطبق على كل platform بتخدم الموديل ده.",
+   "why": "Bedrock وGoogle Cloud بيشغّلوا جداولهم بنفسهم.",
+   "fix": "خطّط على جدول الموديلات بتاع كل platform."
+  },
+  {
+   "trap": "اعمل retry مع backoff، أو اعمل pin لـ `anthropic-version` أقدم، عشان تصلّح الـ 400 بعد تبديل الموديل.",
+   "why": "الـ request نفسه مش صالح على الموديل الجديد.",
+   "fix": "اقرا الـ migration guide وغيّر الـ request، مثلًا لـ adaptive thinking."
+  },
+  {
+   "trap": "alias للراحة بيخلّي السلوك ثابت.",
+   "why": "الـ alias ممكن يتحوّل لـ snapshot أحدث مع الوقت.",
+   "fix": "اعمل pin للـ snapshot ID المؤرّخ وحدّثه بشكل مقصود."
+  },
+  {
+   "trap": "جوه `anthropic-version` واحد مفيش حاجة ممكن تتغيّر، فالتعامل الصارم مع كل enum آمن.",
+   "why": "Anthropic ممكن تضيف قيم output وvariants جديدة للـ enum زي أنواع أحداث الـ streaming.",
+   "fix": "اتعامل مع القيم الغير معروفة بشكل سليم."
+  },
+  {
+   "trap": "إنشاء نسخة agent جديدة محتاج مراجعة لأنه بيغيّر الـ production.",
+   "why": "النسخ الجديدة مش بتاخد traffic لحد ما تتعمل promote.",
+   "fix": "الـ pin بتاع الـ production هو البوابة اللي محتاجة مراجعة."
+  }
+ ],
+ "tips": [
+  "توقّع سيناريوهات بتسأل أنهي إجراء في الـ Console أو أنهي خطوات مرتبة بتعمل audit لاستخدام موديل deprecated (Usage، Export، راجع الـ CSV).",
+  "الأسئلة بتفرّق بين alias غير مثبّت مقابل pin لـ snapshot محدد، وبين الـ rollback بإعادة الـ pin.",
+  "أسئلة تصنيف الـ features بتعتبر بس الـ features من غير تصنيف آمنة للـ production."
+ ],
+ "kc": [
+  [
+   "Model retirement (اتقاعد الموديل)",
+   "كل موديل Claude بيعدّي بسلسلة حالات lifecycle. الموديل الـ retired بيقف يخدم requests خالص. فصيانة نظام شغّال بـ Claude بتشمل migrations مخططة لموديلات بديلة، بتخلص قبل تاريخ الـ retirement."
+  ]
+ ],
+ "obj": [
+  "سمّي حالات الـ lifecycle الأربعة لموديل Claude وقول كل واحدة معناها إيه لتطبيق شغّال",
+  "حدّد تواريخ الـ retirement بتاعة Anthropic بتنطبق على أنهي platforms وأنهي platforms بتحط جداولها بنفسها",
+  "خطّط model migration باستخدام فترة الإشعار والـ Console usage audit والاختبار قبل الـ retirement",
+  "قول الـ header anthropic-version بيضمن إيه، وأنهي تصنيفات features آمنة تبني عليها workflows للـ production",
+  "حط الشغل المدعوم بـ Claude في المراحل الخمسة بتاعة development lifecycle",
+  "ابدأ eval-driven development بمجموعة اختبار صغيرة، وضيف تقييم LLM-as-judge، وخلّي المراجعة البشرية",
+  "اعمل pin للـ callers بتوع الـ production على نسخة prompt صريحة واعمل rollback بإعادة الـ pin",
+  "اشرح ليه الـ agents الـ stateful محتاجة rollouts تدريجية زي rainbow deployments"
+ ],
+ "kc_en": [
+  [
+   "Model retirement",
+   "Every Claude model moves through a series of lifecycle states. A retired model stops serving requests altogether. Maintaining a Claude-powered system therefore includes planned migrations to replacement models, finished before the retirement date."
+  ]
+ ],
+ "obj_en": [
+  "Name the four Claude model lifecycle states and say what each one means for a running application",
+  "Tell which platforms Anthropic's retirement dates apply to and which set their own schedules",
+  "Plan a model migration using the notice period, the Console usage audit and pre-retirement testing",
+  "Say what the anthropic-version header guarantees, and which feature classifications are safe to build production workflows on",
+  "Place Claude-assisted work in the five stages of the development lifecycle",
+  "Start eval-driven development with a small test set, add LLM-as-judge grading, and keep human review",
+  "Pin production callers to an explicit prompt version and roll back by re-pinning",
+  "Explain why stateful agents need gradual rollouts such as rainbow deployments"
+ ]
+}

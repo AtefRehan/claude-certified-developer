@@ -1,0 +1,41 @@
+{
+ "code": "2.2",
+ "summary": "Claude models have their own **lifecycle**, separate from your release schedule. A model is Active (fully supported), Legacy (no updates, may be deprecated), Deprecated (still works, with a recommended replacement and a retirement date) or Retired (requests fail). Nothing reroutes traffic, so code that still names a retired model breaks. Anthropic's dates cover only the Claude API, Claude Platform on AWS and Microsoft Foundry; Bedrock and Google Cloud set their own schedules. For public models, customers with active deployments get at least **60 days' notice**. Migrate by auditing usage in the Console (Usage page, Export CSV by API key and model), testing the replacement early, and reading its migration guide, since request changes such as the removed manual `budget_tokens` thinking can return a 400.\n\nEvery request sends an `anthropic-version` header; within a version Anthropic may still add optional inputs and new enum values. Feature labels matter: unlabeled means stable, **Beta** may change or be dropped. For change control, start evals small, add an LLM judge but keep human review, pin production callers to an explicit prompt version so rollback is re-pinning, and use **rainbow deployments** for stateful agents.",
+ "decisions": [
+  ["A nightly job still calls a model whose retirement date passed last week.", "The requests fail; Anthropic does not substitute another model, so update the model ID."],
+  ["An application serves customers through the Claude API and Google Cloud, and Anthropic announces a retirement date.", "The date applies to the Claude API; Google Cloud may have a different status and date, so plan per platform."],
+  ["A platform team must find where a soon-to-be-retired model is still called, by API key and model.", "In Console open the Usage page, click Export, and review the CSV."],
+  ["After changing the model ID to a newer Opus, calls with fixed `budget_tokens` return 400.", "Switch to adaptive thinking with the `effort` parameter as the migration guide describes."],
+  ["A compliance workflow must never change behavior without a reviewed migration step.", "Specify the exact dated snapshot ID and change it only in a deliberate, scheduled migration."],
+  ["A new prompt version made billing accuracy fall from 4/5 to 2/5.", "Roll back by having callers pin version 1 again; no rebuild is needed."],
+  ["Any key in the workspace can call `agents.update` and there is no approval workflow.", "Pin production callers to an explicit version and put that pin under change control; promotion is a reviewed config change."],
+  ["Prompt tweaks and model swaps need checking, but the team has only a few test cases.", "Start eval-driven iteration now with a small set from real usage; large effects show up in a handful of cases."],
+  ["LLM-judge scores look good and the team wants to drop manual testing.", "Keep human testing; humans caught a source-selection bias the automated evals missed."],
+  ["Deploying an update to long-running stateful agents that may be mid-task.", "Use rainbow deployments: run old and new versions side by side and shift traffic gradually."]
+ ],
+ "terms": [
+  ["What are the four model lifecycle states?", "Active, Legacy, Deprecated, Retired."],
+  ["What does deprecated versus retired mean operationally?", "Deprecation starts your migration window; retirement ends it and requests fail."],
+  ["Which platforms do Anthropic's retirement dates cover?", "Claude API, Claude Platform on AWS and Microsoft Foundry."],
+  ["Which platforms set their own retirement schedules?", "Amazon Bedrock and Google Cloud."],
+  ["What minimum notice is given before retiring a public model?", "At least 60 days, for customers with active deployments."],
+  ["What does the `anthropic-version` header do?", "Pins the API version (e.g. 2023-06-01); within a version existing parameters are kept, but optional inputs and enum values may be added."],
+  ["What does a Beta feature mean?", "May change significantly or be discontinued; not guaranteed for production use."],
+  ["Which feature label means stable and production-recommended?", "No label."],
+  ["What did Anthropic's LLM judge output, and in how many calls?", "One call with one prompt giving 0.0-1.0 scores plus pass/fail, which agreed best with humans."],
+  ["Which Anthropic deployment strategy is used for its research system?", "Rainbow deployments."]
+ ],
+ "traps": [
+  {"trap": "A retired model is automatically routed to its replacement.", "why": "Nothing reroutes traffic.", "fix": "Requests to a retired model fail until you change the model ID."},
+  {"trap": "The deprecations page date applies to every platform serving that model.", "why": "Bedrock and Google Cloud run their own schedules.", "fix": "Plan against each platform's own model table."},
+  {"trap": "Retry with backoff, or pin an older `anthropic-version`, to fix 400s after a model switch.", "why": "The request itself is invalid on the new model.", "fix": "Read the migration guide and change the request, for example to adaptive thinking."},
+  {"trap": "A convenience alias keeps behavior stable.", "why": "An alias can resolve to a newer snapshot over time.", "fix": "Pin the dated snapshot ID and update it deliberately."},
+  {"trap": "Within one `anthropic-version`, nothing can change, so strict handling of every enum is safe.", "why": "Anthropic may add output values and new enum variants such as streaming event types.", "fix": "Handle unknown values gracefully."},
+  {"trap": "Creating a new agent version needs review because it changes production.", "why": "New versions receive no traffic until promoted.", "fix": "The production pin is the gate that needs review."}
+ ],
+ "tips": [
+  "Expect scenarios asking which Console action or ordered steps audit deprecated-model usage (Usage, Export, review CSV).",
+  "Questions distinguish unpinned alias versus exact snapshot pinning, and rollback by re-pinning.",
+  "Feature-label questions treat only unlabeled features as production-safe."
+ ]
+}

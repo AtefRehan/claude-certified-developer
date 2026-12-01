@@ -1,0 +1,41 @@
+{
+ "code": "2.4",
+ "summary": "Calling Claude is an ordinary REST call: an HTTPS `POST /v1/messages` to `https://api.anthropic.com` with a JSON body. Required headers are `content-type: application/json`, `anthropic-version` (for example `2023-06-01`) and credentials in `Authorization: Bearer <token>`; `x-api-key` still works as a fallback. The official SDKs set those headers, add retries, timeouts and streaming; with raw HTTP you write all of it. You only pass `anthropic-workspace-id` yourself when a key covers several workspaces. Because the API is **stateless**, your service stores the `messages` array as plain JSON and resends it every turn.\n\nThe patterns differ only in how your code waits for the same `Message`. A **blocking call** (`client.messages.create`) suits scripts. An event-loop service needs the `AsyncAnthropic` client with `await`. **Streaming** suits a watching user or long responses that would hit an HTTP timeout, and failures such as `overloaded_error` can arrive as an `error` event mid-stream. **Submit-and-poll** (Message Batches, `processing_status` going `in_progress` to `ended`) suits bulk work nobody waits on; store the batch `id`.\n\nIn Claude Code, plan first, implement with tests, then commit and open a PR. Use worktrees for parallel sessions. In CI use `anthropics/claude-code-action`: a set `prompt` means **automation mode**, no prompt means interactive `@claude` mode. Reviews need `--comment` to post on the PR. Migrate large changes in verified batches.",
+ "decisions": [
+  ["A Go service wraps raw HTTP instead of the SDK. Which header must it still send on every request?", "`anthropic-version`, plus content-type and auth. The SDK sets these automatically; `anthropic-workspace-id` is only needed for multi-workspace keys."],
+  ["A FastAPI service on asyncio handles many concurrent requests to Claude.", "Use `AsyncAnthropic` and `await messages.create`. A blocking call would hold up every other coroutine while waiting on the network."],
+  ["A chat UI where users watch the reply appear.", "Streaming: printing text as it arrives makes the response feel fast."],
+  ["Re-scoring 50,000 archived tickets overnight, nobody waiting.", "Submit-and-poll with the Message Batches API: higher throughput and lower cost, not low latency. Store the batch `id`."],
+  ["A one-off CLI script summarises a file.", "A blocking `messages.create` call on the synchronous client."],
+  ["Streaming integration retries HTTP 529 but users see half-finished answers at peak load.", "Overload can arrive as an `overloaded_error` `error` event inside an already-started stream; add a stream error path."],
+  ["A response is long enough that a single silent connection would hit an HTTP timeout.", "Use streaming; the SDK requires it for that case even if you do not want partial text."],
+  ["Developer asks Claude Code to 'implement OAuth and commit it' and gets no tests and an unagreed design.", "Plan first, implement from the plan with tests and fix failures, then commit and open the PR."],
+  ["A nightly workflow sets `prompt: \"Summarise the open TODOs\"` and no comment appears anywhere.", "Setting a prompt switches the action to automation mode; results go to the workflow run log by default, so the job did not fail."],
+  ["Automated PR review runs but the PR shows no findings.", "The plugin writes only to the run log unless `--comment` is in the prompt."]
+ ],
+ "terms": [
+  ["What endpoint does a conversational request use?", "`POST /v1/messages` at `https://api.anthropic.com`."],
+  ["Which header carries the API version, and an example value?", "`anthropic-version`, for example `2023-06-01`."],
+  ["How are credentials sent, and what is the fallback?", "`Authorization: Bearer <token>`; the older `x-api-key` header still works."],
+  ["What status does a non-streaming call get on overload, and its streaming equivalent?", "HTTP 529; in a stream, an `overloaded_error` `error` event."],
+  ["What `processing_status` values does a message batch move through?", "`in_progress`, then `ended` once all requests finish and results are ready."],
+  ["How does the GitHub Action get set up quickly, and what secrets does it use?", "Run `/install-github-app`; secret is `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`."],
+  ["Who can trigger the GitHub Action?", "Users with write access on issue/PR events; bots are rejected unless listed in `allowed_bots`."],
+  ["What do the managed Code Review severity markers mean?", "Important (fix before merging), Nit (minor, not blocking), Pre-existing (bug the PR did not introduce)."],
+  ["What file holds review-only rules, as opposed to CLAUDE.md?", "`REVIEW.md`: what to flag, severity and reporting; CLAUDE.md violations are flagged as nits."],
+  ["Difference between `@claude review` and `@claude review always`?", "`review` is one-shot; `review always` reviews now and on every later push to that PR."]
+ ],
+ "traps": [
+  {"trap": "The SDK or API tracks the conversation, so I only send the new user message.", "why": "The Messages API is stateless; the server keeps no history.", "fix": "Store the `messages` array as JSON in your own storage and send the whole history each request."},
+  {"trap": "Handling HTTP 529 covers overload for streaming too.", "why": "Once a stream starts, overload can arrive as an `overloaded_error` event instead of an HTTP status.", "fix": "Add a separate error path for `error` events in the stream."},
+  {"trap": "Using the sync client inside an async service is fine because the request body is the same.", "why": "A blocking call holds up every other coroutine while it waits on the network.", "fix": "Use `AsyncAnthropic` and `await`; only the waiting differs, not the request or `Message`."},
+  {"trap": "Batch processing is a good fit when a user is waiting for the answer.", "why": "Submit-and-poll trades latency for throughput and cost.", "fix": "Use it for nightly classification or evaluation; use streaming or a blocking call for waiting users."},
+  {"trap": "A scheduled action with a `prompt` that shows no comment has failed.", "why": "Automation mode writes to the workflow run log unless the prompt tells Claude to post and it has a tool for it.", "fix": "Check the run log, or instruct posting and provide a tool that can."},
+  {"trap": "The `anthropic-workspace-id` header is always required.", "why": "It is only needed when a key covers more than one workspace.", "fix": "`anthropic-version` is the always-required one; SDKs set it for you."}
+ ],
+ "tips": [
+  "Workload-to-pattern matching is common: watching user is streaming, event loop is async client, overnight bulk is batches plus polling, simple script is blocking.",
+  "Questions on CI ask who can trigger the action (write access, `allowed_bots`) and where results go (comment vs run log, `--comment`).",
+  "Large migrations: trial run on a few files first to fix instructions, then one headless run per file with narrowed `--allowedTools`."
+ ]
+}

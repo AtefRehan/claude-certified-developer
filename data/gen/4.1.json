@@ -1,0 +1,41 @@
+{
+ "code": "4.1",
+ "summary": "A failed Claude API call tells you whose problem it is. A 4xx status means the request, key, account or payload is wrong, so resending it unchanged fails again. A 500, 504, 529 or a temporary 429 means the same request may succeed later, so you retry with backoff. Error bodies are JSON with a top-level `error` object holding `type` and `message`, plus a `request_id` that also arrives in the `request-id` header. Log it, because support needs it.\n\nThe official SDKs already **retry** connection errors, rate limits and 5xx twice by default with exponential backoff, and honor `retry-after`. `max_retries` changes or disables this, and wrapping the call in your own loop multiplies attempts. Pick one of four recoveries: change the request (400, 401, 402, 403, 404, 413), wait for the SDK (429 with `retry-after`, 500, 529), change the transport (504 or long calls: use streaming or Message Batches), or stop and escalate. A 413 is about bytes, not the model. A **spend-cap 429** has no `retry-after` and `error.details.error_code` of `enforced_spend_limit_reached`. A 400 starting \"You have reached your specified API usage limits\" is a spend limit you set. A 200 does not prove success: streams can fail mid-way, and `stop_reason` or an empty `end_turn` can reveal integration bugs.",
+ "decisions": [
+  ["A 429 response carries a retry-after header and the code retries in a tight loop", "Parse retry-after and wait at least that long, backing off further on repeated 429s. The SDK already does this by default."],
+  ["429 rate_limit_error persists, has no retry-after, and error.details.error_code is enforced_spend_limit_reached", "Stop retrying and escalate: move to a higher tier or wait until access resumes. More retries or a changed body will not help."],
+  ["400 invalid_request_error beginning 'You have reached your specified API usage limits'", "A spend limit you set on the organization or workspace. Raise or remove the limit; editing the request does nothing."],
+  ["413 request_too_large on a call with several large documents", "Reduce the payload below the endpoint limit (32 MB for Messages). Retrying, changing model or max_tokens does not help."],
+  ["504 timeout_error or a non-streaming call with large max_tokens that hangs", "Change the transport: use the streaming Messages API (or Message Batches API). Non-streaming calls expected to exceed 10 minutes need streaming."],
+  ["Two workers update the same resource and one gets 409 conflict_error", "Resolve the conflict first (for example run the overlapping jobs one at a time), then retry. Blind retry reproduces the conflict."],
+  ["400 saying thinking blocks cannot be modified, starting at messages.1.content.0", "The integration altered, reordered or filtered thinking blocks. Send the assistant message back unchanged."],
+  ["A 500 api_error persists after the SDK's retries", "Nothing in the request caused it. Log the request ID and open a support ticket rather than looping again."],
+  ["Traffic triples in minutes while usage is under the published limit and 429s appear", "Acceleration limits caught the sharp increase. Ramp traffic up gradually and keep usage consistent."],
+  ["200 status but empty end_turn after tool results, 2-3 tokens", "Integration bug: a text block was added after tool_result. Send a user message containing only tool_result blocks."]
+ ],
+ "terms": [
+  ["How many times does the SDK retry transient failures by default?", "Twice, with exponential backoff, honoring `retry-after`."],
+  ["Which setting changes or disables the SDK's retries?", "`max_retries` on the client."],
+  ["What shape does an API error body have?", "JSON with a top-level `error` object holding `type` and `message`, plus `request_id`."],
+  ["Where does the request ID appear?", "In the `request-id` response header (and as `request_id` in the error body); SDKs expose `_request_id`."],
+  ["Which statuses mean the request must change, not be retried?", "400, 401, 402, 403, 404 and 413."],
+  ["Which statuses mean wait and retry?", "429 with `retry-after`, 500 and 529 (504 calls for streaming or batches)."],
+  ["Which 4xx is retried only after resolving its cause?", "409 `conflict_error`."],
+  ["How do you branch on errors in SDK code?", "On the exception class (e.g. `anthropic.NotFoundError`), most specific first, never on message text. Go uses one `*anthropic.Error` and `StatusCode`."],
+  ["What does stop_reason max_tokens mean?", "Your own limit cut output off, possibly leaving an incomplete tool_use block; retry with a higher `max_tokens`."],
+  ["What should you do on stop_reason refusal?", "No integration bug: read `stop_details` and retry on a fallback model."]
+ ],
+ "traps": [
+  {"trap": "A 400 invalid_request_error is worth retrying a few times in case it was transient.", "why": "The request itself was rejected before the model produced anything, so the same body fails again forever.", "fix": "Read the message, find the bad part of your request, and change it."},
+  {"trap": "Add my own exponential-backoff loop around the SDK call for resilience.", "why": "The SDK already retries 5xx, rate limits and connection errors twice, so attempts multiply.", "fix": "Set `max_retries` to the attempts you want and put your own handling on 4xx errors."},
+  {"trap": "Every 429 means wait for retry-after and try again.", "why": "A tier spend-cap 429 has no retry-after and keeps failing until access resumes.", "fix": "Check `error.details.error_code`; for `enforced_spend_limit_reached`, stop and escalate."},
+  {"trap": "A 413 can be fixed by lowering max_tokens or switching to a bigger-context model.", "why": "413 is about request bytes and is rejected before reaching the model.", "fix": "Shrink the payload below the endpoint's size limit."},
+  {"trap": "HTTP 200 means the call succeeded.", "why": "A stream can emit an error event after the 200, and a 200 can carry refusal, max_tokens or an empty end_turn.", "fix": "Watch stream error events and check `stop_reason`."},
+  {"trap": "When Claude won't act on a tool result, the model is at fault.", "why": "Instructions your code places inside tool_result content are treated as possibly untrusted.", "fix": "Keep tool results to data and put instructions in a user turn after the tool_result."}
+ ],
+ "tips": [
+  "Questions give a status code plus a header (retry-after, error_code) and ask whether to fix the request, wait, change transport or escalate.",
+  "Look for the clue that distinguishes similar-looking cases: 429 with versus without retry-after, and the 400 spend-limit message.",
+  "Root-cause questions ask whether the integration layer or the model's output is at fault; an error body or is_error tool_result points at the integration."
+ ]
+}

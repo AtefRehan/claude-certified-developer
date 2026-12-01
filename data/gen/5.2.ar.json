@@ -1,0 +1,155 @@
+{
+ "code": "5.2",
+ "summary": "كل feature في Claude API هو HTTPS request على path تحت `https://api.anthropic.com`، بـ JSON body. معظم الـ traffic بيروح على `POST /v1/messages`؛ والـ paths التانية بتغطي عد الـ tokens (`/v1/messages/count_tokens`) والـ batches (`/v1/messages/batches`) وعرض الـ models (`GET /v1/models`) ورفع الملفات. الـ call الخام لازم يبعت `x-api-key` (أو `Authorization: Bearer`) و`anthropic-version` بقيمة بتاريخ زي `2023-06-01` و`content-type: application/json`. لو نسيت `anthropic-version` الـ call بيفشل حتى لو الـ key سليم.\n\nالـ **SDKs** الرسمية (Python وTypeScript وC# وGo وJava وPHP وRuby) بتبعت الـ headers دي، وبتدّيك typed objects، وبتعمل **retry** للأعطال المؤقتة مرتين افتراضياً، وبترمي typed exceptions، وبتدعم الـ streaming وبتعمل auto-paginate للـ list endpoints. الـ Python بيقرا `ANTHROPIC_API_KEY`؛ والـ TypeScript SDK بيرفض يشتغل في المتصفحات إلا لو ظبّطت `dangerouslyAllowBrowser`. كل response فيه header اسمه `request-id`، بيتكرر كـ `request_id` في الـ error body. حدود الحجم: Messages 32 MB، وBatches 256 MB، وFiles 500 MB؛ ولو عديت الحد بتاخد 413.\n\nالـ API stateless. الـ Streaming بيضبط `\"stream\": true` وبيرجّع **server-sent events** على نفس الـ HTTP response، مش websocket. الترتيب: `message_start`، وبعدين الـ blocks (`content_block_start` والـ deltas و`content_block_stop`)، وبعدين `message_delta`، وبعدين `message_stop`. اجمع `partial_json` مع بعض، واعمل parse عند block stop، وخد الـ usage من آخر `message_delta`، وتوقّع أحداث `error` بعد الـ 200، وتجاهل `ping` والأحداث غير المعروفة.",
+ "decisions": [
+  [
+   "عايز تحسب input tokens لـ prompt غالي قبل ما تشغّله",
+   "نادي `POST /v1/messages/count_tokens`؛ بيرجّع `input_tokens` من غير ما يولّد response."
+  ],
+  [
+   "call بـ curl الـ body والـ key فيه سليمين بس بيترفض",
+   "افحص الـ headers: لازم `x-api-key` و`anthropic-version` و`content-type: application/json`؛ والـ version header هو اللي بيتنسي عادةً."
+  ],
+  [
+   "خدمة Python لافّة calls الـ SDK في retry loop بتاعها بـ 3 محاولات وبتاخد 503",
+   "الـ SDK أصلاً بيعمل retry لـ 5xx مع backoff، فالمحاولات بتتراكم؛ ظبّط `max_retries` عشان تقرر أنهي طبقة مسؤولة عن الـ retry."
+  ],
+  [
+   "الـ logs حفظت الـ error body من غير الـ headers؛ والـ support عايز ID",
+   "استخدم `request_id` من الـ error body؛ هو نفس قيمة الـ `request-id` header."
+  ],
+  [
+   "تطبيق chat عايز الـ follow-ups تستخدم نفس الـ streaming connection المفتوحة",
+   "مش كده بيشتغل: الـ API stateless، كل turn هو POST جديد بالـ history كاملة، ورده بيتبعت كـ SSE."
+  ],
+  [
+   "الـ stream parser بيقع لما بينادي json.loads على كل partial_json",
+   "اجمع الـ fragments لكل block index واعمل parse مرة واحدة عند `content_block_stop`."
+  ],
+  [
+   "الخدمة بتعتبر HTTP 200 نجاح وبتخزّن إجابات streaming مقطوعة",
+   "ممكن يجي `error` event جوه الـ stream بعد الـ 200؛ راقبه وارمي المحتوى الجزئي."
+  ],
+  [
+   "billing job بيجمّع output tokens من كل message_delta وبيبالغ في العدد",
+   "الـ usage في `message_delta` هو إجمالي متراكم؛ استخدم قيمة آخر event."
+  ],
+  [
+   "الـ handler بيوقّف الـ stream لما يجيله event type مش معروف",
+   "تجاهل الأحداث غير المعروفة بهدوء؛ ممكن تتضاف event types جديدة تحت versioning policy."
+  ],
+  [
+   "call طويل مش streaming بـ max_tokens كبير بيعمل timeout",
+   "استخدم streaming؛ `get_final_message()` بيرجّع نفس الـ Message الكامل زي `create()`."
+  ]
+ ],
+ "terms": [
+  [
+   "أنهي endpoint بيعمل message وبأنهي HTTP method؟",
+   "`POST /v1/messages`."
+  ],
+  [
+   "أنهي endpoint بيبعت batch؟",
+   "`POST /v1/messages/batches`."
+  ],
+  [
+   "تلات headers مطلوبة للـ call الخام؟",
+   "`x-api-key` و`anthropic-version` (مثلاً `2023-06-01`) و`content-type: application/json`."
+  ],
+  [
+   "إمتى بتضيف anthropic-workspace-id؟",
+   "لما الـ key بيغطي كذا workspace."
+  ],
+  [
+   "حدود حجم الـ request body لكل endpoint؟",
+   "Messages وToken Counting 32 MB، وMessage Batches 256 MB، وFiles API 500 MB."
+  ],
+  [
+   "أنهي env var بيقراه الـ Python client؟",
+   "`ANTHROPIC_API_KEY`."
+  ],
+  [
+   "الـ list endpoints بتعمل pagination إزاي؟",
+   "بـ `limit` و`page` cursor؛ والـ response فيه `data` و`next_page` (بيبقى null في الآخر)؛ والـ SDK iterators بتمشي وراه."
+  ],
+  [
+   "الـ delta.type بقيمة input_json_delta بيشيل إيه؟",
+   "fragments نصية `partial_json` من arguments بتاعة tool؛ مش JSON صالح لوحده."
+  ],
+  [
+   "إيه اللي بينهي كل thinking block في الـ stream؟",
+   "`signature_delta` واحد، بيُستخدم عشان نتأكد إن الـ block سليم."
+  ],
+  [
+   "الـ raw iterator مقابل الـ helper للـ streaming؟",
+   "`create(..., stream=True)` بيدّي raw events بذاكرة أقل؛ و`messages.stream(...)` بيضيف `text_stream` و`get_final_message()`/`finalMessage()`."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الـ streaming محتاج websocket للرسالة اللي بعدها.",
+   "why": "الـ Messages API stateless؛ الـ streaming بيغيّر بس طريقة وصول response واحد على HTTP.",
+   "fix": "ابعت POST جديد بالـ history كاملة في كل turn واقرا SSE."
+  },
+  {
+   "trap": "الـ SDK هو API مختلف عن REST، فمعرفة REST مش بتفيد.",
+   "why": "كل method في الـ SDK بيغلّف endpoint واحد بنفس أسماء الـ parameters.",
+   "fix": "`client.messages.create` هو `POST /v1/messages`."
+  },
+  {
+   "trap": "اجمع output_tokens من كل message_delta عشان تطلّع الإجمالي.",
+   "why": "كل واحد فيهم إجمالي متراكم، فالجمع بيزوّد العدد.",
+   "fix": "خد القيمة من آخر `message_delta`."
+  },
+  {
+   "trap": "200 OK معناها إن call الـ streaming نجح.",
+   "why": "الـ status line بتتبعت الأول؛ والأعطال بتيجي كـ `event: error` جوه الـ stream.",
+   "fix": "تعامل مع error events زي `overloaded_error` وارمي المحتوى الجزئي."
+  },
+  {
+   "trap": "الـ request ID موجود في الـ response header بس.",
+   "why": "بيتكرر كـ `request_id` في الـ error body.",
+   "fix": "سجّل الـ error body عشان تتتبع الـ call."
+  },
+  {
+   "trap": "ارمي exception على أي stream event مش معروف عشان تبقى صارم.",
+   "why": "الـ API ممكن يضيف event types تحت versioning policy.",
+   "fix": "تجاهل `ping` والأحداث غير المعروفة."
+  }
+ ],
+ "tips": [
+  "الأسئلة بتربط SDK method أو task بالـ endpoint بتاعه وبتسأل أنهي headers محتاجها HTTP call خام.",
+  "أسئلة الـ SSE بتختبر ترتيب الأحداث وأنواع الـ delta وتجميع partial_json والـ usage المتراكم.",
+  "أسئلة الـ retry بتختبر إن الـ SDK أصلاً بيعمل retry لـ 5xx مرتين وإن الـ loop بتاعك فوقه بيضاعف المحاولات."
+ ],
+ "kc": [
+  [
+   "الـ Claude API هو REST عادي",
+   "كل feature في Claude API هو HTTPS request على path تحت api.anthropic.com، بيتبعت بمجموعة headers ثابتة وJSON body. الـ client SDKs مش بتستبدل العقد ده. هي بتبني الـ requests دي بدالك وبتعمل parse للـ responses."
+  ]
+ ],
+ "obj": [
+  "سمّي الـ endpoints الأساسية في Claude API وكل واحد بيستخدم أنهي HTTP method",
+  "اذكر الـ headers اللي لازم HTTP request خام لـ Claude API يشيلها، وقول أنهي منهم الـ client SDKs بتبعته بدالك",
+  "اقرا العقد على الطريق الراجع: الـ request-id header وشكل الـ error JSON وحدود حجم الـ request",
+  "اربط SDK method بالـ REST endpoint اللي بيغلّفه، وظبّط الـ retries والـ pagination المدمجة بدل ما تعيد كتابتها",
+  "اشرح إزاي Messages response بالـ streaming بيتنقل كـ server-sent events على الـ HTTP response، مش على socket منفصل ثنائي الاتجاه",
+  "رتّب الـ SSE events بتاعة الـ stream وجمّع الـ deltas بتاعة النص وinput الـ tool والـ thinking والـ usage صح",
+  "تعامل مع الأخطاء اللي بتوصل في نص الـ stream، واستخدم الـ SDK streaming helpers عشان تتجنب HTTP timeouts في الـ outputs الطويلة"
+ ],
+ "kc_en": [
+  [
+   "The Claude API is plain REST ",
+   "Every Claude API feature is an HTTPS request to a path under api.anthropic.com, sent with a fixed set of headers and a JSON body. The client SDKs don't replace that contract. They build those requests for you and parse the responses."
+  ]
+ ],
+ "obj_en": [
+  "Name the main Claude API endpoints and the HTTP method each one uses",
+  "List the headers a raw HTTP request to the Claude API must carry, and say which of them the client SDKs send for you",
+  "Read the HTTP contract on the way back: the request-id header, the error JSON shape and the request size limits",
+  "Map an SDK method to the REST endpoint it wraps, and configure its built-in retries and pagination instead of rewriting them",
+  "Explain how a streamed Messages response travels as server-sent events on the HTTP response, rather than over a separate bidirectional socket",
+  "Put the SSE events of a stream in order and assemble text, tool-input, thinking and usage deltas correctly",
+  "Handle errors that arrive mid-stream, and use SDK streaming helpers to avoid HTTP timeouts on long outputs"
+ ]
+}

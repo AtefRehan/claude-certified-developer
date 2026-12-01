@@ -1,0 +1,140 @@
+{
+ "code": "1.1",
+ "summary": "Anthropic بتسمي أي system بتشغّل LLM مع tools اسمها agentic system، وبتقسمها نوعين. في الـ **workflow**، الكود اللي إنت كتبته هو اللي بيحدد مسار الـ LLM calls والـ tool calls. وفي الـ **agent**، الموديل نفسه هو اللي بيوجّه خطواته واستخدامه للـ tools وقت التشغيل. الفرق بينهم هو مين صاحب الـ control flow، مش هل الـ LLM بياخد قرار ولا لأ: لو LLM classifier بيطلّع label ويدخله في `if` بتاعة Python، يبقى لسه workflow.\n\nابني أبسط حاجة تنفع. كتير بيكفي LLM call واحدة مع retrieval وأمثلة in-context. كل درجة في **autonomy ladder** (خمس workflow patterns، وبعدين agent مستقل بالكامل) بتدّي الموديل تحكم أكتر وبتكلّف latency وفلوس؛ كمان بتفقد التحكم في عدد الـ turns وفاتورة الـ tokens وزمن الرد، والمسارات الثابتة هي اللي كانت بتخلّي الـ testing سهل. في هرم **orchestrator-subagent** الـ lead agent بيقسّم المهمة ويشغّل subagents، وكل واحد ليه conversation context بتاعه. بس آخر رسالة من الـ subagent هي اللي بترجع للـ parent. الـ subagents بتفيد في تلات حالات: عزل الـ context، الاستكشاف المتوازي، والتخصص بـ toolsets مركّزة. التمن هو **3 لـ 10 مرات** tokens أكتر من agent واحد، فاستخدمهم بس لو المهمة قيمتها تستاهل.",
+ "decisions": [
+  [
+   "كل ticket بيتصنّف في واحدة من خمس categories معروفة، وبعدين بيمشي في تسلسل خطوات ثابت للـ category دي",
+   "Routing workflow: صنّف، وبعدين شغّل المسار المحدد مسبقًا للـ category دي. مش orchestrator ولا agent مستقل، لأن الخطوات معروفة أصلًا."
+  ],
+  [
+   "تكتب مسودة، تعمل compliance check ثابت، وبعدين تترجم؛ نفس التلات خطوات بنفس الترتيب كل مرة",
+   "Prompt chaining: كل call بتعالج الناتج الثابت للخطوة اللي قبلها في تسلسل مبيتغيرش."
+  ],
+  [
+   "كذا prompt مستقل (injection، auth، dependencies) بيراجعوا نفس الـ diff في نفس الوقت والنتايج بتتدمج",
+   "Parallelization بالـ sectioning: المهام الفرعية المستقلة بتشتغل مع بعض على نفس الـ input والنتايج بتتجمّع."
+  ],
+  [
+   "عمل refactor لـ legacy codebase كبيرة ومش معروف الملفات ولا عدد التعديلات غير بعد فحص الكود",
+   "Orchestrator-workers: الـ orchestrator بيحدد المهام الفرعية وقت التشغيل من الـ input، وبيوزّعها على workers وبيجمّع النتايج."
+  ],
+  [
+   "pipeline محققة هدف الجودة فعلًا، وحد بيقترح يستبدلها بـ agent مستقل",
+   "خلّي الـ workflow. زوّد التعقيد بس لما متطلب يجبرك؛ الـ agent بيضحّي بالتوقع مقابل latency وتكلفة المهمة مش محتاجاها."
+  ],
+  [
+   "lookup بيرجّع آلاف tokens مش مفيدة قبل ما الـ agent يوصل للمشكلة الحقيقية",
+   "استخدم subagent لعزل الـ context: الناتج الوسيط يفضل في conversation بتاعته، ورسالة نهائية قصيرة بس هي اللي ترجع."
+  ],
+  [
+   "سؤال بحثي له زوايا كتير مستقلة، وagent واحد بيدور عليها واحدة ورا التانية",
+   "Parallel exploration بـ subagents؛ بيخلصوا في وقت أبطأ واحد فيهم، والمكسب الحقيقي هو الشمولية."
+  ],
+  [
+   "إضافة tools جديدة بتخلّي الـ agent أسوأ في مهام كان بيعملها كويس",
+   "Specialization بـ toolsets مركّزة: اديّ الـ subagents system prompt خاص بيهم وlist tools محدودة."
+  ],
+  [
+   "كل agent في المهمة محتاج نفس الـ context أو معتمد جدًا على التانيين",
+   "مش مناسب لـ multi-agent؛ استخدم agent واحد بـ tools كويسة، لأن الـ handoffs بتضيّع context وبتكلّف tokens."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه اللي بيفرّق الـ workflow عن الـ agent؟",
+   "مين بيقرر الخطوة الجاية: الكود بتاعك (workflow) ولا الموديل وقت التشغيل (agent)."
+  ],
+  [
+   "إيه هي الخمس workflow patterns؟",
+   "Prompt chaining، routing، parallelization، orchestrator-workers، evaluator-optimizer."
+  ],
+  [
+   "الـ agent loop بتخلص امتى؟",
+   "لما Claude يرد من غير ما يطلب tool."
+  ],
+  [
+   "إيه اللي بيرجع من الـ subagent للـ parent؟",
+   "رسالته النهائية بس؛ الـ tool calls والنتايج الوسيطة بتفضل في conversation بتاعته."
+  ],
+  [
+   "التكلفة المعتادة بالـ tokens لـ multi-agent مقارنةً بـ agent واحد؟",
+   "3 لـ 10 مرات tokens أكتر لنفس المهمة."
+  ],
+  [
+   "عزل الـ context بيفيد أكتر لما المهمة الفرعية بتطلّع قد إيه output؟",
+   "أكتر من 1000 token، ومعظمها مش مهم للمهمة الرئيسية."
+  ],
+  [
+   "حجم الـ context اللي عنده الـ Research lead بيعمل truncate، فبتتحفظ الخطة في memory؟",
+   "أي حاجة فوق 200,000 token من الـ context."
+  ],
+  [
+   "سمّي الـ agents بتاعة نظام الـ Research.",
+   "LeadResearcher، وsubagents لكل واحد مهمة بحث معينة، وCitationAgent اللي بينسب الادعاءات لمصادرها."
+  ],
+  [
+   "نتيجة Opus 4 كـ lead مع Sonnet 4 subagents مقارنةً بـ Opus 4 لوحده؟",
+   "تفوّق عليه بنسبة 90.2% في internal research eval."
+  ],
+  [
+   "يعني إيه parallel voting؟",
+   "تشغّل نفس المهمة كذا مرة (زي كذا prompt لمراجعة الثغرات) وتجمع الأحكام."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "لو LLM هو اللي بياخد قرار التصنيف، يبقى الـ system ده agent.",
+   "why": "الموديل بس بيملا قيمة؛ مجموعة المسارات وترتيب الخطوات ثابتين في الكود بتاعك.",
+   "fix": "ده workflow. بيبقى agent بس لما الموديل يختار بنفسه مساره واستخدامه للـ tools."
+  },
+  {
+   "trap": "الـ subagents المتوازية بتخلّي المهمة أسرع في الأساس.",
+   "why": "بيخلصوا في وقت أبطأ واحد فيهم، بس ده بيسرّع شغل الـ multi-agent نفسه بس، وإجمالي الـ tokens بيزيد.",
+   "fix": "المكسب الحقيقي من التوازي هو الشمولية، مش السرعة."
+  },
+  {
+   "trap": "agents أكتر (تخطيط، تنفيذ، مراجعة) دايمًا بتحسّن النتايج.",
+   "why": "الـ handoffs بتضيّع context وبتكلّف tokens، وكل agent بيضيف نقطة فشل وprompt لازم تصونه؛ الـ Research في البداية كان بيشغّل 50 subagent لاستعلامات بسيطة.",
+   "fix": "استخدم subagents بس لعزل الـ context أو التوازي أو التخصص؛ جرّب prompting أحسن على agent واحد الأول."
+  },
+  {
+   "trap": "Orchestrator-workers والـ sectioning هما نفس الحاجة.",
+   "why": "في الـ sectioning المهام الفرعية ثابتة في الكود قبل التشغيل؛ في orchestrator-workers الموديل بيحددها وقت التشغيل.",
+   "fix": "مهام فرعية مش متوقعة يعني orchestrator-workers؛ مهام فرعية مستقلة ومعروفة يعني sectioning."
+  },
+  {
+   "trap": "الـ routing عن طريق orchestrator ديناميكي أأمن لما الخطوات في كل category ثابتة.",
+   "why": "الـ orchestrator بيضيف مرونة وعدم توقع، والمسارات الثابتة لكل category مش محتاجاهم.",
+   "fix": "استخدم routing workflow لما الـ categories وخطواتها معروفة من الأول."
+  }
+ ],
+ "tips": [
+  "السيناريوهات بتوصف الخطوات ثابتة ولا مش متوقعة قد إيه وبتطلب منك تسمّي الـ pattern؛ الخطوات الثابتة تشاور على workflow pattern، والمهام الفرعية اللي بتتحدد وقت التشغيل تشاور على orchestrator-workers أو agent.",
+  "دوّر على زاوية التكلفة مقابل الفايدة: الإجابة الصح غالبًا بتختار أقل درجة في الـ autonomy ladder بتحقق المطلوب.",
+  "أسئلة الـ subagents بتختبر إيه اللي بيرجع للـ parent (الرسالة النهائية بس) والتلات حالات اللي بتكسب فيها."
+ ],
+ "kc": [
+  [
+   "التحكم في الـ control flow",
+   "الفرق بين الـ workflow والـ agent هو مين بيقرر الخطوة الجاية. في الـ workflow، الكود اللي إنت كتبته بيحدد تسلسل الـ LLM calls والـ tool calls. في الـ agent، الموديل بيختار خطواته وtool calls بنفسه وقت التشغيل."
+  ]
+ ],
+ "obj": [
+  "فرّق بين الـ workflow والـ agent بإنك تسأل: مين بيقرر الخطوة الجاية، الكود بتاعك ولا الموديل",
+  "اختار أقل درجة في الـ autonomy ladder بتحقق المطلوب، وقول إيه تمن زيادة الـ autonomy",
+  "اشرح إزاي الـ orchestrator agent (manager/supervisor) بيوزّع الشغل على subagents وإيه اللي بيرجع له",
+  "سمّي التلات حالات اللي الـ subagents بتكسب فيها على agent واحد، وقدّر تكلفتهم في الـ tokens والـ latency"
+ ],
+ "kc_en": [
+  [
+   "Ownership of the control flow",
+   "The line between a workflow and an agent is who decides the next step. In a workflow, code you wrote fixes the sequence of LLM calls and tool calls. In an agent, the model picks its own steps and tool calls at runtime."
+  ]
+ ],
+ "obj_en": [
+  "Tell a workflow from an agent by asking who decides the next step: your code or the model",
+  "Pick the lowest rung of the autonomy ladder that meets a requirement, and say what more autonomy costs",
+  "Describe how an orchestrator (manager/supervisor) agent hands work to subagents and what comes back to it",
+  "Name the three situations where subagents beat a single agent, and estimate their token and latency cost"
+ ]
+}

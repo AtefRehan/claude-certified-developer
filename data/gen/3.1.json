@@ -1,0 +1,41 @@
+{
+ "code": "3.1",
+ "summary": "Claude Code starts every session from files on disk, in layers. **CLAUDE.md** holds instructions you write, at four scopes: managed (organization), user (`~/.claude/CLAUDE.md`), project (`./CLAUDE.md` or `./.claude/CLAUDE.md`, committed) and local (`./CLAUDE.local.md`, in `.gitignore`). Keep each under about 200 lines and be specific. `/init` drafts one for review; `.claude/rules/` files with a `paths` frontmatter load only for matching files. **Auto memory** holds what Claude learns, in `~/.claude/projects/<project>/memory/` with a `MEMORY.md` index and four types: user, feedback, project, reference. `autoMemoryEnabled` and `autoMemoryDirectory` control it.\n\n`settings.json` controls what is allowed: permissions, hooks, plugins, env and model. Highest scope wins: managed, command line, local, project, user; nothing overrides managed.\n\nRunning Claude Code: custom slash commands are **skills** (a folder with `SKILL.md`); on a name clash enterprise beats personal beats project. Subagents live in `.claude/agents/` (`name` and `description` required) and load CLAUDE.md unless `omitClaudeMd` is true. `-p` runs headless, with `--output-format` of `text`, `json` or `stream-json`. Permission modes include `auto`, where a classifier decides, but `permissions.deny` is checked first and chat-only boundaries can be lost in compaction.",
+ "decisions": [
+  ["Use a personal staging URL in one repo without teammates seeing it.", "`./CLAUDE.local.md`, listed in `.gitignore`; `~/.claude/CLAUDE.md` would apply to every project."],
+  ["Starting a new repo and no CLAUDE.md exists.", "Run `/init`, review the draft and delete anything inaccurate, then commit it to share with the team."],
+  ["Conventions apply only to part of the code, such as API rules while editing CSS.", "A `.claude/rules/` file with a `paths` frontmatter glob so it loads only for matching files."],
+  ["An instruction seems ignored; which memory files actually loaded?", "`/context` lists loaded files; `/memory` opens them for editing."],
+  ["Same key is set in user, project and local settings plus `--settings`.", "`--settings` wins over all your own files; local beats project, which beats user; managed beats everything."],
+  ["Managed deny rule for `Bash(curl *)` and a project allow rule for the same.", "Still blocked: managed is the top scope and cannot be overridden."],
+  ["Same skill name `deploy` in `~/.claude/skills/` and `.claude/skills/`.", "The personal skill runs; enterprise beats personal beats project."],
+  ["A custom subagent should not see project CLAUDE.md.", "Set `omitClaudeMd: true`; by default it loads user, project and local CLAUDE.md."],
+  ["Script or CI needs real-time event output from Claude Code.", "`claude -p --output-format stream-json` (add `--include-partial-messages` for text deltas)."],
+  ["A limit must hold under auto mode, even if the classifier or user would allow it.", "Write a `permissions.deny` rule; deny is checked before the classifier, while chat instructions can be lost to compaction."]
+ ],
+ "terms": [
+  ["When is AGENTS.md read?", "Only if no CLAUDE.md, `.claude/CLAUDE.md` or `CLAUDE.local.md` exists in the working directory or above; user and managed files don't count."],
+  ["Do `@path` imports save context?", "No; imported files load at launch too."],
+  ["What are the four auto memory types?", "user, feedback, project, reference."],
+  ["Where is auto memory stored and what indexes it?", "`~/.claude/projects/<project>/memory/`, indexed by `MEMORY.md`."],
+  ["How much of MEMORY.md loads at session start?", "The first 200 lines or 25KB, whichever comes first; topic files load on demand."],
+  ["Which settings turn off or move auto memory?", "`autoMemoryEnabled` and `autoMemoryDirectory`."],
+  ["Which file does Claude Code create on a standing approval?", "`.claude/settings.local.json`, kept out of commits."],
+  ["List the permission modes.", "default, acceptEdits, plan, auto, dontAsk, bypassPermissions."],
+  ["Can a committed project file enable auto mode for teammates?", "No; `permissions.defaultMode` applies only from `~/.claude/settings.json` or managed settings."],
+  ["Which commands pick up sessions?", "`claude --continue` (latest in directory), `claude --resume` (picker), `/resume` (switch inside a session)."]
+ ],
+ "traps": [
+  {"trap": "Backticking a path like `@docs/git-instructions.md` still imports it.", "why": "Import parsing skips code spans and fenced code blocks.", "fix": "A backticked path stays literal text; an unquoted `@path` imports and loads at launch."},
+  {"trap": "Both AGENTS.md and CLAUDE.md load by default.", "why": "AGENTS.md is a fallback only when no CLAUDE.md variant exists.", "fix": "Add an `@AGENTS.md` import in CLAUDE.md to get both."},
+  {"trap": "Auto memory is just another CLAUDE.md that I write.", "why": "Claude writes it from corrections and confirmed approaches; only the first 200 lines or 25KB of MEMORY.md load.", "fix": "CLAUDE.md is what you tell Claude; auto memory is what Claude learns."},
+  {"trap": "The closest settings file (project) beats user and my local file.", "why": "Precedence runs managed, CLI, local, project, user.", "fix": "Local overrides shared project; user is weakest; managed is unoverridable."},
+  {"trap": "A project skill beats a personal skill because it is nearer the code.", "why": "Name clashes resolve enterprise, then personal, then project.", "fix": "The personal skill runs."},
+  {"trap": "Saying 'don't push until I review' in chat is a safe boundary in auto mode.", "why": "Compaction can remove that message, and the classifier does not read it as a rule.", "fix": "Write a `permissions.deny` rule; an `ask` rule only prompts."}
+ ],
+ "tips": [
+  "Scope-placement questions hinge on two things: who should see it and whether it is committed to git.",
+  "Precedence questions often add a managed deny rule that no project or local allow can override.",
+  "Know the `-p` output formats and that `--allowedTools` pre-approves tools so headless runs never stop at a prompt."
+ ]
+}

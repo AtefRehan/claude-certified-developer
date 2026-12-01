@@ -1,0 +1,41 @@
+{
+ "code": "2.3",
+ "summary": "The Messages API is **stateless**: your code holds the conversation and resends every earlier turn, tool result and image on each call. A request needs `model`, `max_tokens` and `messages`; the reply's `content` is an array of typed blocks (text, `tool_use`, thinking), and `stop_reason` and `usage` tell you what to do next. In a tool loop, keep going while `stop_reason` is `tool_use`, send `tool_result` blocks in a new user message, and return thinking blocks unmodified or get a 400. Server tools return `pause_turn` at the iteration cap. Prompt caching needs a byte-identical prefix; a `cache_control` marker sets the breakpoint, the default lifetime is 5 minutes and `\"ttl\": \"1h\"` extends it. Streaming uses server-sent events, and the Files API avoids resending image bytes.\n\nThe **Message Batches API** runs Messages requests asynchronously at half price, up to 100,000 requests or 256 MB, each with a `custom_id`. Poll until `ended`, then read results. Choose realtime when someone is waiting, **batch** when the work can wait. Caching in batches is less predictable; prime it with a 1-hour cache request first.",
+ "decisions": [
+  ["Code that reads `content[0].text` breaks after enabling tools or thinking.", "Content is an array of typed blocks; iterate and handle `text`, `tool_use` and thinking blocks instead."],
+  ["A reply ends with `stop_reason: \"max_tokens\"`.", "The reply was cut off at your ceiling and is not a finished answer; raise `max_tokens` or handle the truncation."],
+  ["A moderation dashboard must record why Claude declined.", "Read the `stop_details` object that accompanies `stop_reason: \"refusal\"`."],
+  ["`cache_read_input_tokens` stays at zero when the only marker sits on a block holding the current time.", "Move the `cache_control` marker to the last stable block so the prefix before the timestamp repeats."],
+  ["Users ask questions every 20-30 minutes about a 40,000-token cached manual.", "Set `\"ttl\": \"1h\"` on the cache breakpoint, accepting the higher write cost."],
+  ["An agent rebuilds assistant turns with only `tool_use` blocks while thinking is enabled.", "The API returns 400; append the assistant message exactly as received, thinking blocks included."],
+  ["The same 2 MB photo is attached to every turn.", "Upload once to the Files API and reference it by `file_id` in a file source."],
+  ["A thinking budget of 32000 is set with `max_tokens` of 16000 and validation fails.", "Lower `budget_tokens` to strictly less than `max_tokens`."],
+  ["Re-scoring 60,000 archived tickets by Monday.", "Use the Message Batches API: large, nobody waiting, half price."],
+  ["A request builder copied into a batch job fails validation.", "Remove `stream: true`; batches also reject `speed` and `max_tokens: 0`."]
+ ],
+ "terms": [
+  ["Which fields are required in a Messages request?", "`model`, `max_tokens` and `messages`; instructions go in top-level `system`."],
+  ["What are the possible `stop_reason` values?", "`end_turn`, `max_tokens`, `stop_sequence`, `tool_use`, `refusal` (and `pause_turn` for server tools)."],
+  ["What is the default cache lifetime and the write cost?", "5 minutes, refreshed on use, at 25% extra; the 1-hour TTL costs 2x base input."],
+  ["What do the cache usage fields report?", "`cache_read_input_tokens` is served from cache; `cache_creation_input_tokens` is newly written."],
+  ["Which streaming deltas exist?", "`text_delta`, `input_json_delta` (parse partial JSON at `content_block_stop`), `thinking_delta`, then `signature_delta`."],
+  ["Which image source types and formats are supported?", "`base64` (needs `media_type`), `url`, `file`; jpeg, png, gif, webp."],
+  ["What are the batch size, time and retention limits?", "100,000 requests or 256 MB; results ready when done or after 24 hours; downloadable for 29 days."],
+  ["How is a batch request keyed?", "`custom_id` of 1-64 letters, digits, hyphens or underscores, plus `params`."],
+  ["What are image count limits per request?", "100 for models with a 200k-token context window; 600 for all others."],
+  ["How does Google Cloud's Agent Platform differ in the request?", "The model moves into the endpoint URL and `anthropic_version` goes in the body."]
+ ],
+ "traps": [
+  {"trap": "Claude remembers earlier images and turns, so send them only once.", "why": "The API keeps no memory between calls.", "fix": "Resend the full history each call; use a Files API `file_id` to keep images short."},
+  {"trap": "Prefilled assistant turns are a good way to steer output on new code.", "why": "Claude Opus 4.6 already rejects prefilled assistant turns.", "fix": "Remove prefills; use a mid-conversation `role: \"system\"` message on recent models."},
+  {"trap": "A longer TTL or an extra marker fixes a cache that never hits.", "why": "A prefix that changes each request never repeats.", "fix": "Keep the prefix byte-identical and put changing content at the end."},
+  {"trap": "`max_tokens` counts toward the OTPM rate limit and thinking is free.", "why": "Thinking tokens bill as output and count against `max_tokens`.", "fix": "Size `max_tokens` for thinking plus reply; only generated tokens count toward OTPM."},
+  {"trap": "Batches cannot use server tools, tools or thinking.", "why": "Nearly any Messages request is allowed.", "fix": "Only `stream: true`, `speed` and `max_tokens: 0` are rejected."},
+  {"trap": "Batch plus shared system prompt guarantees near-100% cache hits.", "why": "Batch requests run concurrently and in any order, so many start before an entry exists.", "fix": "Send a priming request with a 1-hour cache block first, then the rest."}
+ ],
+ "tips": [
+  "Questions test statelessness: anything Claude must see in turn N has to be in the turn N request.",
+  "Batch versus realtime is decided by one question: is anyone waiting for the answer?",
+  "Expect cache debugging scenarios where the marker or a changing value breaks the prefix."
+ ]
+}

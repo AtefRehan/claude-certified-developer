@@ -1,0 +1,41 @@
+{
+ "code": "2.1",
+ "summary": "Choosing a Claude model starts by restating each business requirement as a measurable **functional requirement**: a capability, a speed target, a cost per request at expected volume, or a hard size limit. Four questions drive this: capabilities, speed, cost and **effort**. The `effort` parameter (`output_config.effort`) is a per-request setting that trades intelligence for latency and cost on Fable 5.1, Opus 5.5 and Sonnet 5.5 (defaults high, medium, high), but not Haiku 4.5. The context window and maximum output are hard limits that rule models out before price is considered. Among the models that remain, run an eval built from your requirements and compare **cost per completed task**, not per-token price.\n\nInfrastructure requirements come next. Pick the platform from the customer's existing cloud and from who operates it, because the operator decides whose retention and residency controls apply. US-only inference uses `inference_geo` (or the workspace settings `allowed_inference_geos` and `default_inference_geo`), works only on Claude 4.6 and later, and costs 1.1x. **Zero Data Retention** is a contract, not a flag, and ineligible features silently fall outside it. Capacity is sized with RPM, ITPM and OTPM limits, spend caps, and **Priority Tier** for guaranteed throughput.",
+ "decisions": [
+  ["A requirement says answers must arrive while the customer is still on the call, and the budget cannot grow.", "Restate them as a latency target and a cost per request at expected volume, then select the model that meets both."],
+  ["Output quality is acceptable but responses are too slow and too expensive at production volume.", "Lower the `effort` setting on the current model and re-measure cost, before switching models."],
+  ["The workload must send about 600,000 tokens of merged contracts in one request, cheaply.", "Rule out Haiku 4.5 (200K window is a hard limit); Sonnet 5.5 has a 1M window and is the cheapest that fits."],
+  ["Two candidates both pass the size limits; which should win?", "The one with the lowest cost per completed task on an eval built from your requirements, not the lowest token price."],
+  ["Nightly analysis over millions of records, results needed by next morning, lowest per-token cost.", "Use the Message Batches API, which is asynchronous and 50% cheaper."],
+  ["A regulator requires inference to run in the United States for every key in the workspace.", "Set `allowed_inference_geos` and `default_inference_geo` to \"us\" on the workspace; a per-request parameter alone is not enforcement."],
+  ["A team adds `inference_geo=\"us\"` to Claude Haiku 4.5 requests.", "The request returns a 400 error, because Haiku 4.5 predates Claude 4.6; pick a 4.6-or-later model."],
+  ["AWS-native customer wants AWS Marketplace billing plus Claude API features such as `inference_geo`.", "Claude Platform on AWS: it is Anthropic-operated, so Claude API features and data residency apply."],
+  ["The customer requires guaranteed throughput with a 99.5% uptime target but wants Sonnet 5.5.", "Conflict: Priority Tier is not offered on Sonnet 5.5, so change the model or relax the guarantee."],
+  ["A ZDR customer adds the Batch API for overnight jobs.", "Requests run, but that data is stored under the Batch API's own retention and falls outside ZDR; nothing is blocked."]
+ ],
+ "terms": [
+  ["What four questions turn requirements into selection criteria?", "Capabilities, speed, cost, and effort."],
+  ["Which API field controls effort?", "`output_config.effort` on the Messages API, sent per request."],
+  ["Which models support effort, and with what defaults?", "Fable 5.1 (high), Opus 5.5 (medium), Sonnet 5.5 (high); Haiku 4.5 does not."],
+  ["What are the maximum output limits?", "64K tokens on Haiku 4.5; 128K on the other models."],
+  ["What values does `inference_geo` accept, and what is the default?", "\"us\" or \"global\"; the default is \"global\"."],
+  ["What is the price multiplier for US-only inference?", "1.1x the standard rate on the Claude API and Claude Platform on AWS."],
+  ["How long does the API keep inputs and outputs without ZDR?", "They are deleted within 30 days."],
+  ["What are the standard limits for most current models?", "1,000 RPM, 2,000,000 ITPM and 400,000 OTPM; Fable 5.x allows only 500,000 ITPM and 100,000 OTPM."],
+  ["What happens when an organization hits its tier's spend cap?", "A 429 with code `enforced_spend_limit_reached` and no retry-after header; usage pauses until 00:00 UTC on the 1st of next month."],
+  ["What does Priority Tier require?", "A capacity commitment: tokens per minute, a 1, 3, 6 or 12 month term, and a specific model version."]
+ ],
+ "traps": [
+  {"trap": "The cheapest model per token is the cheapest choice.", "why": "A cheap model that fails or needs retries costs more per solved task.", "fix": "Compare cost per completed task on an eval built from your requirements."},
+  {"trap": "Setting `inference_geo` in code enforces US residency.", "why": "Any request can omit it, so code alone is not enforcement.", "fix": "Set `allowed_inference_geos` and `default_inference_geo` on the workspace."},
+  {"trap": "ZDR is enabled with a request flag and blocks any feature that stores data.", "why": "ZDR is a contractual, per-organization arrangement, and ineligible features are not blocked or errored.", "fix": "Design around stateless Messages API calls and leave out stateful features."},
+  {"trap": "A spend-limit 429 is retryable like a rate limit.", "why": "It has no retry-after header and persists until the next month, so retries keep failing.", "fix": "Budget the tier for peak months; a self-set limit below the cap returns 400."},
+  {"trap": "ZDR and Anthropic's controls apply on every platform.", "why": "On Bedrock and Google Cloud the cloud provider is the data processor.", "fix": "ZDR is for the Claude API and, on request, Claude Platform on AWS; use the provider's controls elsewhere."},
+  {"trap": "Moving traffic to the \"us\" geo gives extra rate-limit capacity.", "why": "Rate limits are shared across all geos.", "fix": "Size capacity from the org limits, caching and Priority Tier."}
+ ],
+ "tips": [
+  "Questions give a hard constraint (context size, residency, ZDR, Priority Tier) and expect you to eliminate the model or platform that violates it.",
+  "Cost-first, nobody-waiting workloads point to the Batch API; repeated prompt content points to prompt caching.",
+  "Expect effort to be the first lever to try before a model switch."
+ ]
+}

@@ -1,0 +1,40 @@
+{
+"code": "8.1",
+"summary": "**Tool use** is a contract: you declare which operations exist and their input shapes, Claude decides when to call them, and Claude never runs code itself. Where a tool runs sets what you build. **Client tools** (user-defined, or Anthropic-schema such as `bash`, `memory`, `text_editor`, `computer`) run in your app: Claude answers with `stop_reason: \"tool_use\"`, your while loop runs each call and returns a `tool_result` whose `tool_use_id` matches, using `is_error: true` for failures. **Server tools** (`web_search`, `web_fetch`, `code_execution`, `tool_search`) run on Anthropic's infrastructure, appear as `server_tool_use` blocks, and need no `tool_result`.\n\nA definition has `name` (matching `^[a-zA-Z0-9_-]{1,128}$`), `description` and `input_schema`; optional `input_examples` and `strict: true` (grammar-constrained, guarantees schema-valid inputs). Descriptions should say what, when and when not, parameters, and limits. Build tool sets by consolidating, namespacing and returning high-signal results. `tool_choice` defaults to `auto`; `any` or a named `tool` force calls but are rejected on some newer models. Server loops can end with `pause_turn`. In the Agent SDK, hooks, allow rules and `disallowed_tools` gate calls; deny rules apply before the permission mode.",
+"decisions": [
+["A workflow step must always call `submit_refund` and nothing else.", "Set `tool_choice` to `{\"type\": \"tool\", \"name\": \"submit_refund\"}`. `any` lets Claude pick any tool; `auto` gives no guarantee."],
+["A downstream API returned HTTP 503 for a client tool call.", "Return a `tool_result` with the matching `tool_use_id`, a message describing the failure, and `is_error: true` so Claude does not treat it as data."],
+["Claude sometimes sends `passengers` as a string instead of an integer.", "Set `strict: true` on the tool. Examples and longer descriptions help but do not guarantee typed arguments."],
+["The response has `stop_reason: pause_turn`.", "The server tool loop hit its iteration cap. Re-send the conversation including the paused response with the same tools; cap the number of continuations."],
+["`tool_use` response contains a `server_tool_use` block with no result plus a client `tool_use`.", "Run the client tool and send only its `tool_result` blocks, keeping the same tools array; the API then runs the deferred server tool."],
+["Claude picks wrong among ten separate per-action PR tools.", "Consolidate into one tool with an `action` parameter; namespace names by service when tools span services."],
+["A security rule must always block `rm -rf *` even in `bypassPermissions`.", "Add `Bash(rm -rf *)` to `disallowed_tools`; scoped deny rules are checked before the permission-mode step."],
+["Your code regex-parses a decision out of Claude's prose.", "Make that decision a tool call so the output has a fixed shape."],
+["Claude sends a malformed call (missing required parameter).", "In development improve the description; at runtime return an `is_error` result naming the problem, and Claude retries 2-3 times with corrections."]
+],
+"terms": [
+["Which tool names are server-executed?", "`web_search`, `web_fetch`, `code_execution`, `tool_search`."],
+["Which fields make up a user-defined tool?", "`name`, `description`, `input_schema` (JSON Schema); optional `input_examples` and `strict`."],
+["What regex must a tool name match?", "`^[a-zA-Z0-9_-]{1,128}$`."],
+["What happens if an `input_examples` entry fails the schema?", "The request returns a 400."],
+["What does `strict: true` do?", "Turns on grammar-constrained sampling so inputs match the schema."],
+["What does `disable_parallel_tool_use: true` do?", "Limits Claude to at most one tool call per turn."],
+["Which stop reasons end the agentic loop?", "Anything other than `tool_use`: `end_turn`, `max_tokens`, `stop_sequence`, `refusal` (and `pause_turn` is re-sent)."],
+["What do server tool use ids start with?", "`srvtoolu_`."],
+["What is required in a `tool_result`?", "`tool_use_id` matching the call; `content` is optional (string or list of text, image, document, search_result blocks)."],
+["What does `disallowed_tools` do versus `allowed_tools`?", "`disallowed_tools` removes the tool from the request so Claude never sees it; `allowed_tools` only auto-approves, and unlisted tools fall to the permission mode."]
+],
+"traps": [
+{"trap": "Anthropic's `bash` tool runs commands on Anthropic's servers.", "why": "It is an Anthropic-schema client tool, executed by your application.", "fix": "You still run it and return a `tool_result`; the benefit is a trained-in schema."},
+{"trap": "`allowed_tools: [\"Read\"]` restricts the agent to read-only under `bypassPermissions`.", "why": "`allowed_tools` only pre-approves; unlisted tools fall through to the permission mode, which approves them.", "fix": "Use `disallowed_tools` or avoid `bypassPermissions`."},
+{"trap": "Forced `tool_choice` (`any` or `tool`) works on every model and adds explanation text.", "why": "The assistant turn is prefilled so no explanation precedes the call, and some newer models and manual extended thinking reject it with 400.", "fix": "On those models use `auto` with strict tool use or structured outputs."},
+{"trap": "Send a `tool_result` for server tool blocks too.", "why": "Server tools run inside Anthropic's loop; results are already in the response.", "fix": "Never build `tool_result` or handle `is_error` for server tools."},
+{"trap": "Longer descriptions or `input_examples` guarantee valid arguments.", "why": "They only make good calls more likely.", "fix": "`strict: true` is what guarantees schema conformance."},
+{"trap": "Tool results should return everything the API gave.", "why": "Bloated responses waste context.", "fix": "Return only high-signal fields and stable identifiers."}
+],
+"tips": [
+"Questions contrast client and server tools: who executes, whether a `tool_result` is needed, and the `pause_turn` or mixed-turn handling.",
+"Guarantee wording matters: forcing a specific tool is `tool_choice` with type `tool`; guaranteed typed inputs is `strict: true`.",
+"Permission questions test evaluation order: deny rules and hooks come before the permission mode; `allowed_tools` is not a restriction."
+]
+}

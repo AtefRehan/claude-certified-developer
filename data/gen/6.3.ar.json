@@ -1,0 +1,157 @@
+{
+ "code": "6.3",
+ "summary": "الكود اللي بيستهلك output بتاع Claude مايتحملش التقريب. الـ JSON اللي بتطلبه من الـ prompt بس غالبًا بيتحلل، بس لسه بيفشل بأخطاء syntax وfields ناقصة وtypes غلط ومخالفات للـ schema. الـ **Structured outputs** بتحل ده وقت التوليد بالـ **constrained decoding**: الـ sampling بيتحدد في output صالح حسب الـ schema بتاعك. ابعت الـ schema في `output_config.format` مع `type: \"json_schema\"`، أو مرّر Pydantic model كـ `output_format=` لـ `client.messages.parse()`، اللي بيملا `parsed_output`. القيود زي `minimum` و`maxLength` بتتنقل لأوصاف الـ fields وبرضه بتتفحص في الكود بتاعك. ضبط `strict: true` على tool بيضمن إن الـ `input` بتاعها بيطابق `input_schema`؛ وtoolsets الـ computer والـ browser بترفضه.\n\nالـ schema بتضمن الشكل، مش الصحة، فاعمل validation. اتفرع على **`stop_reason`** قبل ما تقرا المحتوى: `end_turn` يعني خلص، و`max_tokens` و`model_context_window_exceeded` معناهم اتقطع، و`tool_use` يعني شغّل الـ tool، و`pause_turn` يعني ابعت تاني زي ما هو، و**`refusal`** بيجي كـ response ناجح وناتجه الجزئي بتتجاهله. احمي نفسك من response `end_turn` فاضي. استخدم تقنيات grounding زي quote-first وcite-and-retract وbest-of-N عشان تتأكد من الصحة. من غير structured outputs، ضيف معالجة للـ parse والـ schema validation وإعادة المحاولة.",
+ "decisions": [
+  [
+   "pipeline بيدخل JSON بتاع Claude في database وبيقع بسبب نثر زيادة أو fields ناقصة.",
+   "استخدم Structured Outputs مع JSON schema في `output_config.format`؛ صياغة الـ prompt ممكن تقلل المشكلة بس عمرها ما هتضمن المطابقة."
+  ],
+  [
+   "handler الـ agent بيستلم `\"2\"` بدل الـ integer `2` في arguments الـ tool.",
+   "اضبط `strict: true` على تعريف الـ tool عشان الـ `input` في كل بلوك `tool_use` يتبع `input_schema`."
+  ],
+  [
+   "موديل مفيهوش structured outputs، فالفريق بيستخدم JSON template ومثال.",
+   "ضيف معالجة لأخطاء الـ parse وschema validation وإعادة محاولة؛ الـ output مابقاش مضمون."
+  ],
+  [
+   "field في Pydantic فيه `minimum: 100` ومستخدم مع `client.messages.parse()`.",
+   "Claude بيشوف integer عادي والـ minimum في وصفه؛ والـ helper بيتحقق من الـ minimum في الكود بتاعك."
+  ],
+  [
+   "حصل JSON parse error والـ `stop_reason` هو `max_tokens`.",
+   "اعتبر الـ response ناقص (اتقطع)، مش JSON تالف؛ ماتكتفيش بـ parser متساهل ولا تبعت تاني كده بس."
+  ],
+  [
+   "آخر content block هو `tool_use` اتقطع بسبب `max_tokens`.",
+   "أعد الـ request بـ `max_tokens` أعلى؛ ماتشغّلش الـ input الجزئي ولا تطلب من Claude يكمل."
+  ],
+  [
+   "إجابة بتتعرض بالـ streaming فيها فقرتين، وبعدين بتنتهي بـ `stop_reason` هو `refusal`.",
+   "تجاهل الـ output الجزئي وأعد المحاولة على موديل Claude تاني (أو beta `fallbacks=\"default\"`)."
+  ],
+  [
+   "response `end_turn` فيه content list فاضية وبنية الرسالة سليمة.",
+   "ضيف continuation prompt في رسالة user جديدة؛ إعادة الإرسال زي ما هي هتديك نفس الإجابة الفاضية."
+  ],
+  [
+   "الـ output JSON صالح بس إجمالي الفاتورة ممكن يكون غلط.",
+   "تحقق من المصادر: خلّي الـ schema تحتوي على اقتباس داعم وافحص إنه موجود في المستند."
+  ],
+  [
+   "tool بتفشل بسبب timeouts وClaude بيكرر نفس الـ call، ونتيجة الـ error مجرد \"error\".",
+   "رجّع رسالة error محددة في `tool_result` بتسمّي الفشل وبتدّي مهلة قبل إعادة المحاولة عشان Claude يتكيّف."
+  ]
+ ],
+ "terms": [
+  [
+   "يعني إيه constrained decoding؟",
+   "الـ Token sampling بيتحدد في output صالح حسب الـ schema بتاعك، فالنتيجة دايمًا بتتحلل وفيها الـ fields والـ types المطلوبة."
+  ],
+  [
+   "أنهي request field بيشيل JSON schema؟",
+   "`output_config.format` مع `type: \"json_schema\"`."
+  ],
+  [
+   "`client.messages.parse()` بترجّع الـ typed object في إيه؟",
+   "`parsed_output`، مع تمرير الـ Pydantic model كـ `output_format=`."
+  ],
+  [
+   "`transform_schema()` بتعمل إيه؟",
+   "بتحوّل الـ schema زي ما الـ helpers بتعمل (القيود غير المدعومة بتروح للأوصاف) وبترجّعها عشان تعدلها بدل ما تتبعت."
+  ],
+  [
+   "الـ `strict` بيتضبط فين؟",
+   "في المستوى الأعلى لتعريف الـ tool، جنب `name` و`description` و`input_schema`."
+  ],
+  [
+   "أنهي toolsets بترفض `strict: true`؟",
+   "`computer_toolset_20260801` و`browser_toolset_20260801`؛ الـ request بيترفض."
+  ],
+  [
+   "الـ strict tool schemas المترجمة بتتخزن في الـ cache قد إيه؟",
+   "لحد 24 ساعة بعد آخر استخدام، من غير حماية PHI بتاعت الـ prompts والـ responses."
+  ],
+  [
+   "`pause_turn` معناها إيه؟",
+   "loop الـ server-tool وصل لحد الـ iterations؛ ابعت محتوى الـ assistant زي ما هو وClaude هيكمل."
+  ],
+  [
+   "إزاي تتفرع على refusal؟",
+   "على `stop_details.category`، مش على نص الشرح؛ الحقلين ممكن يبقوا `null`، وده طبيعي."
+  ],
+  [
+   "إيه تقنيات الـ grounding المذكورة؟",
+   "Quote first، وcite and retract، وbest-of-N، وسماح بعدم اليقين، وحصر المعرفة في المستندات المقدمة."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "prompt مفصّل ومثال شغال بيخلوا الـ JSON output موثوق بالكامل.",
+   "why": "مفيش حاجة بتفرض الشكل؛ أخطاء الـ parse والـ fields الناقصة والـ types الغلط لسه ممكنة.",
+   "fix": "Structured outputs بس هي اللي بتضمن نتايج مطابقة للـ schema."
+  },
+  {
+   "trap": "القيود غير المدعومة زي `minimum` معناها مقدرش أستخدم structured outputs.",
+   "why": "بتتنقل للوصف وبيفحصها الـ helper.",
+   "fix": "استخدم `transform_schema()` أو SDK helper بيعمل validation؛ الفحص بيحصل في الكود بتاعك."
+  },
+  {
+   "trap": "response بـ 200 و`end_turn` دايمًا صالح للاستخدام.",
+   "why": "ممكن ما يحتويش على content blocks، والـ refusal كمان بييجي كـ response ناجح.",
+   "fix": "اتفرع على `stop_reason`، واحمي `end_turn` بفحص محتوى فاضي."
+  },
+  {
+   "trap": "الـ output المطابق للـ schema هو output صحيح.",
+   "why": "الـ schema بتضمن الشكل؛ وfield زي `confidence: 0.92` برضه output من الموديل.",
+   "fix": "تحقق من الادعاءات مقابل المصادر بالاقتباسات أو الـ citations أو best-of-N."
+  },
+  {
+   "trap": "أعيد المحاولة لـ `end_turn` فاضي بإعادة إرسال نفس الرسايل.",
+   "why": "Claude قرر خلاص إنه خلّص، فهتاخد نفس الإجابة الفاضية.",
+   "fix": "صلّح بنية الرسايل الأول، وبعدين ضيف continuation prompt في رسالة user جديدة."
+  },
+  {
+   "trap": "احتفظ بالنص الجزئي من refusal في نص الـ stream.",
+   "why": "ده output ناقص من request اتقفل.",
+   "fix": "تجاهله وأعد المحاولة على موديل fallback."
+  }
+ ],
+ "tips": [
+  "الأسئلة بتقارن JSON من الـ prompt بس مع `output_config.format` أو `strict: true`؛ الضمان جاي من constrained decoding، مش من الصياغة.",
+  "استنى سيناريوهات معالجة stop_reason: `max_tokens` مع `tool_use` مقطوع يعني زوّد `max_tokens` وأعد المحاولة؛ و`end_turn` هو القيمة الوحيدة الآمنة للمعالجة.",
+  "سيناريوهات التحقق عايزة تقنية grounding (اقتباسات الكود يقدر يفحصها)، مش field اسمه confidence."
+ ],
+ "kc": [
+  [
+   "Constrained decoding (التوليد المقيّد)",
+   "الـ token sampling بتاع Claude بيتحدد في output صالح حسب الـ schema اللي بتدّيهاله. وعشان الشكل بيتفرض وقت التوليد، النتيجة دايمًا بتتحلل وفيها الـ fields والـ types المطلوبة. مش محتاج تتمنى إن الموديل اتبع التعليمات."
+  ]
+ ],
+ "obj": [
+  "اشرح ليه JSON المطلوب من الـ prompt بس بيكسر الـ parsers اللي بعده، وإزاي constrained decoding بيمنع ده",
+  "ابعت JSON schema في `output_config.format`، مباشرة أو من خلال `client.messages.parse()`",
+  "فعّل `strict: true` على tool واعرف أنهي toolsets بترفضه",
+  "اختار fallback لما structured outputs ماتقدرش تعبّر عن الـ schema اللي محتاجها",
+  "افحص `stop_reason` الأول وتعامل صح مع `end_turn` و`max_tokens` و`tool_use` و`pause_turn` و`refusal`",
+  "اتعافى من tool calls مقطوعة وrefusals من غير ما تستخدم output ناقص",
+  "ضيف حماية للمحتوى الفاضي في pipeline الـ response validation",
+  "استخدم grounding وفحوصات الـ citation عشان تختبر هل الـ output سليم الشكل صحيح فعلًا"
+ ],
+ "kc_en": [
+  [
+   "Constrained decoding ",
+   "Claude's token sampling is limited to output that is valid under a schema you supply. Because the shape is enforced while the output is generated, the result always parses and always has the required fields and types. You don't need to hope the model followed the instructions."
+  ]
+ ],
+ "obj_en": [
+  "Explain why JSON requested only through the prompt breaks downstream parsers, and how constrained decoding prevents it",
+  "Send a JSON schema in output_config.format, directly or through client.messages.parse()",
+  "Enable strict: true on a tool and know which toolsets reject it",
+  "Pick a fallback when structured outputs can't express the schema you need",
+  "Check stop_reason first and handle end_turn, max_tokens, tool_use, pause_turn and refusal correctly",
+  "Recover from truncated tool calls and refusals without reusing incomplete output",
+  "Add an empty-content guard to a response-validation pipeline",
+  "Use grounding and citation checks to test whether well-formed output is actually correct"
+ ]
+}

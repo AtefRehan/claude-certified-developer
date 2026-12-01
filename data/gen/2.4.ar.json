@@ -1,0 +1,157 @@
+{
+ "code": "2.4",
+ "summary": "تكلم Claude ده مجرد REST call عادي: HTTPS `POST /v1/messages` على `https://api.anthropic.com` وبـ JSON body. الـ headers المطلوبة هي `content-type: application/json` و`anthropic-version` (مثلًا `2023-06-01`) والـ credentials في `Authorization: Bearer <token>`؛ و`x-api-key` لسه شغال كـ fallback. الـ SDKs الرسمية بتظبط الـ headers دي وبتضيف retries وtimeouts وstreaming؛ ولو بتستخدم raw HTTP لازم تكتب ده كله بنفسك. إنت بتبعت `anthropic-workspace-id` بنفسك بس لما الـ key بيغطي أكتر من workspace. وعشان الـ API **stateless**، السيرفس بتاعك بتخزن الـ array بتاع `messages` كـ JSON عادي وبتبعته تاني في كل turn.\n\nالـ patterns مختلفة بس في طريقة استنّي الكود بتاعك لنفس الـ `Message`. الـ **blocking call** (`client.messages.create`) مناسب للـ scripts. أي service بتشتغل بـ event loop محتاجة الـ client بتاع `AsyncAnthropic` مع `await`. الـ **Streaming** مناسب لما اليوزر قاعد بيتفرج أو لما الـ response طويل ممكن يضرب HTTP timeout، وأعطال زي `overloaded_error` ممكن توصل كـ `error` event في نص الـ stream. الـ **Submit-and-poll** (الـ Message Batches، و`processing_status` بيتحرك من `in_progress` لـ `ended`) مناسب للشغل الكتير اللي مفيش حد مستنيه؛ خزّن الـ `id` بتاع الـ batch.\n\nفي Claude Code: اعمل plan الأول، بعدين implement مع tests، وبعدها commit وافتح PR. استخدم worktrees للـ sessions المتوازية. في الـ CI استخدم `anthropics/claude-code-action`: لو حطيت `prompt` يبقى ده **automation mode**، ولو مفيش prompt يبقى mode الـ `@claude` التفاعلي. الـ reviews محتاجة `--comment` عشان تنزل على الـ PR. اعمل الـ migration الكبيرة على batches متراجعة ومتأكد منها.",
+ "decisions": [
+  [
+   "سيرفس Go بتستخدم raw HTTP بدل الـ SDK. إيه الـ header اللي لازم تبعته في كل request برضه؟",
+   "`anthropic-version`، مع content-type والـ auth. الـ SDK بيظبط ده أوتوماتيك؛ و`anthropic-workspace-id` مطلوب بس مع الـ keys بتاعة multi-workspace."
+  ],
+  [
+   "سيرفس FastAPI على asyncio بتتعامل مع requests كتير في نفس الوقت لـ Claude.",
+   "استخدم `AsyncAnthropic` و`await messages.create`. الـ blocking call هيعطّل كل coroutine تانية وهو مستني الـ network."
+  ],
+  [
+   "واجهة chat اليوزرز بيتفرجوا فيها على الرد وهو بيظهر.",
+   "Streaming: طباعة النص وهو بيوصل بتخلي الرد يحسّس إنه سريع."
+  ],
+  [
+   "إعادة تقييم 50,000 تذكرة قديمة بالليل، ومفيش حد مستني.",
+   "Submit-and-poll بـ Message Batches API: throughput أعلى وتكلفة أقل، مش latency قليلة. خزّن الـ `id` بتاع الـ batch."
+  ],
+  [
+   "CLI script مرة واحدة بتلخص ملف.",
+   "نداء `messages.create` الـ blocking على الـ synchronous client."
+  ],
+  [
+   "الـ streaming integration بيعمل retry لـ HTTP 529 بس اليوزرز بيشوفوا إجابات ناقصة وقت الضغط.",
+   "الـ overload ممكن يوصل كـ `error` event اسمه `overloaded_error` جوه stream بدأ فعلًا؛ ضيف مسار للـ errors بتاعة الـ stream."
+  ],
+  [
+   "الـ response طويل لدرجة إن connection صامت واحد هيضرب HTTP timeout.",
+   "استخدم streaming؛ الـ SDK بيطلبه في الحالة دي حتى لو مش عايز النص الجزئي."
+  ],
+  [
+   "مطوّر طلب من Claude Code 'implement OAuth and commit it' ورجع من غير tests وبتصميم محدش اتفق عليه.",
+   "اعمل plan الأول، بعدين implement من الـ plan مع tests وصلّح الـ failures، وبعدها commit وافتح الـ PR."
+  ],
+  [
+   "workflow بالليل فيه `prompt: \"Summarise the open TODOs\"` ومفيش أي comment ظهر في أي مكان.",
+   "وجود prompt بيحوّل الـ action لـ automation mode؛ والنتايج بتروح لـ workflow run log بشكل افتراضي، يعني الـ job ما فشلش."
+  ],
+  [
+   "الـ PR review الأوتوماتيك بيشتغل بس الـ PR مفيهوش أي findings.",
+   "الـ plugin بيكتب في الـ run log بس إلا لو `--comment` موجود في الـ prompt."
+  ]
+ ],
+ "terms": [
+  [
+   "أنهي endpoint بيستخدمه request المحادثة؟",
+   "`POST /v1/messages` على `https://api.anthropic.com`."
+  ],
+  [
+   "أنهي header بيشيل نسخة الـ API، ومثال لقيمته؟",
+   "`anthropic-version`، مثلًا `2023-06-01`."
+  ],
+  [
+   "إزاي بنبعت الـ credentials، وإيه الـ fallback؟",
+   "`Authorization: Bearer <token>`؛ والـ header القديم `x-api-key` لسه شغال."
+  ],
+  [
+   "إيه الـ status اللي بيجي في call مش streaming وقت الـ overload، وإيه المقابل له في الـ streaming؟",
+   "HTTP 529؛ وفي الـ stream بيبقى `error` event اسمه `overloaded_error`."
+  ],
+  [
+   "إيه قيم `processing_status` اللي الـ message batch بيمر بيها؟",
+   "`in_progress`، وبعدين `ended` لما كل الـ requests تخلص والنتايج تجهز."
+  ],
+  [
+   "إزاي بنجهز الـ GitHub Action بسرعة، وبيستخدم أنهي secrets؟",
+   "شغّل `/install-github-app`؛ والـ secret هو `ANTHROPIC_API_KEY` أو `CLAUDE_CODE_OAUTH_TOKEN`."
+  ],
+  [
+   "مين يقدر يشغّل الـ GitHub Action؟",
+   "اليوزرز اللي عندهم write access على أحداث الـ issue/PR؛ والـ bots بتترفض إلا لو مكتوبة في `allowed_bots`."
+  ],
+  [
+   "إيه معنى علامات الـ severity في Code Review المُدار؟",
+   "Important (صلّحه قبل الـ merge)، Nit (بسيط ومش بيمنع)، Pre-existing (bug الـ PR مش هو اللي جابه)."
+  ],
+  [
+   "أنهي ملف بيشيل قواعد الـ review بس، بعكس CLAUDE.md؟",
+   "`REVIEW.md`: إيه اللي يتعمله flag، والـ severity والـ reporting؛ ومخالفات CLAUDE.md بتتعمل flag كـ nits."
+  ],
+  [
+   "إيه الفرق بين `@claude review` و`@claude review always`؟",
+   "`review` مرة واحدة؛ و`review always` بيعمل review دلوقتي وعلى كل push بعد كده على الـ PR ده."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الـ SDK أو الـ API بيتتبع المحادثة، فأنا هبعت رسالة اليوزر الجديدة بس.",
+   "why": "الـ Messages API stateless؛ والسيرفر مش بيحتفظ بأي history.",
+   "fix": "خزّن الـ array بتاع `messages` كـ JSON في الـ storage بتاعك وابعت الـ history كلها في كل request."
+  },
+  {
+   "trap": "التعامل مع HTTP 529 بيغطي الـ overload في الـ streaming كمان.",
+   "why": "أول ما الـ stream يبدأ، الـ overload ممكن يوصل كـ event اسمه `overloaded_error` بدل HTTP status.",
+   "fix": "ضيف مسار errors منفصل للـ `error` events في الـ stream."
+  },
+  {
+   "trap": "استخدام الـ sync client جوه async service مفيهوش مشكلة لأن الـ request body واحد.",
+   "why": "الـ blocking call بيعطّل كل coroutine تانية وهو مستني الـ network.",
+   "fix": "استخدم `AsyncAnthropic` و`await`؛ المختلف هو الانتظار بس، مش الـ request ولا الـ `Message`."
+  },
+  {
+   "trap": "الـ batch processing مناسب لما يكون فيه يوزر مستني الإجابة.",
+   "why": "الـ Submit-and-poll بيضحّي بالـ latency مقابل throughput وتكلفة.",
+   "fix": "استخدمه للـ classification أو الـ evaluation بالليل؛ واستخدم streaming أو blocking call لما يكون فيه يوزر مستني."
+  },
+  {
+   "trap": "scheduled action فيه `prompt` ومفيش comment ظهر يبقى فشل.",
+   "why": "الـ automation mode بيكتب في workflow run log إلا لو الـ prompt قال لـ Claude ينشر وكان معاه tool يعمل كده.",
+   "fix": "راجع الـ run log، أو اطلب النشر صراحةً ووفّر tool يقدر يعمله."
+  },
+  {
+   "trap": "الـ header بتاع `anthropic-workspace-id` مطلوب دايمًا.",
+   "why": "مطلوب بس لما الـ key بيغطي أكتر من workspace.",
+   "fix": "`anthropic-version` هو المطلوب دايمًا؛ والـ SDKs بتظبطه لك."
+  }
+ ],
+ "tips": [
+  "أسئلة مطابقة الـ workload بالـ pattern كتير: يوزر بيتفرج يبقى streaming، event loop يبقى async client، شغل كتير بالليل يبقى batches مع polling، script بسيط يبقى blocking.",
+  "أسئلة الـ CI بتسأل مين يقدر يشغّل الـ action (write access، `allowed_bots`) والنتايج بتروح فين (comment ولا run log، و`--comment`).",
+  "الـ migrations الكبيرة: جرّب على كام ملف الأول عشان تصلّح التعليمات، وبعدها run headless واحد لكل ملف مع `--allowedTools` مضيّقة."
+ ],
+ "kc": [
+  [
+   "Request واحد، وكذا طريقة للانتظار",
+   "كل pattern بيبعت نفس الـ JSON Messages request وبيرجّع نفس الـ Message object. الـ Blocking والـ async والـ streaming والـ submit-and-poll مختلفين بس في طريقة استنّي الكود للنتيجة دي، فبتختار واحد على حسب الـ latency وشكل الـ workload، مش على حسب اللي جوه الـ response."
+  ]
+ ],
+ "obj": [
+  "اشرح إن نداء Messages API ده HTTPS POST بيبعت ويستقبل JSON، وسمّي الـ headers اللي الـ SDK بيظبطها لك",
+  "اختار بين blocking call والـ async client والـ streaming والـ submit-and-poll حسب الـ workload",
+  "خزّن المحادثة كـ JSON في الـ storage بتاعك بين الـ requests",
+  "اشرح ليه الـ network call هو المكان الطبيعي للـ asynchronous programming، وتجنّب الـ races على الـ shared-state بين coroutines اللي بتنادي الـ API",
+  "شغّل workflow من plan وimplement وcommit وPR مع Claude Code",
+  "وصّل Claude Code بـ GitHub Actions واعرف مين وإيه اللي يقدر يشغّله",
+  "جهّز automated PR review وخلّي الـ findings بتاعته مركّزة",
+  "اعمل refactor على خطوات صغيرة متأكد منها بـ tests، وقسّم الـ migrations الكبيرة لـ batches ينفع تتأكد منها"
+ ],
+ "kc_en": [
+  [
+   "One request, several ways to wait ",
+   "Each pattern sends the same JSON Messages request and gets back the same Message object. Blocking, async, streaming and submit-and-poll differ only in how your code waits for that result, so you pick one based on latency and workload shape, not on what the response contains."
+  ]
+ ],
+ "obj_en": [
+  "Describe a Messages API call as an HTTPS POST that sends and receives JSON, and name the headers the SDK sets for you",
+  "Choose between a blocking call, the async client, streaming and submit-and-poll for a given workload",
+  "Persist a conversation as JSON in your own storage between requests",
+  "Explain why a network call is the natural place for asynchronous programming, and avoid shared-state races between coroutines that call the API",
+  "Run a plan, implement, commit and PR workflow with Claude Code",
+  "Wire Claude Code into GitHub Actions and know who and what can trigger it",
+  "Set up automated PR review and keep its findings focused",
+  "Refactor in small test-verified steps and split large migrations into verifiable batches"
+ ]
+}

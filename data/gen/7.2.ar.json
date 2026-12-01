@@ -1,0 +1,157 @@
+{
+ "code": "7.2",
+ "summary": "مفيش ضابط واحد بيوقف كل إساءة استخدام، فالنشر الآمن بيستخدم **guardrail layering** (defense in depth). الضوابط بتعتمد على المهاجم. لما المستخدم عدائي، طبّق harmlessness screen (موديل خفيف زي Claude Haiku 4.5 مع structured output زي `is_harmful`)، وinput validation، وsystem prompts قايمة على القيم مع صيغة رفض ثابتة، وردود على المخالفين المتكررين زي الـ throttling أو الحظر. لما المستخدم موثوق بس المحتوى عدائي، تعامل معاه هيكليًا: المحتوى غير الموثوق في بلوكات `tool_result` بس، معنون بمصدره، مدعوم بسياسة في الـ system prompt، ومعمول له JSON-encode، وتعليماتك إنت بعيدة عن نتايج الـ tools، ومفحوص بـ classifier اسمه `injection_suspected`. اعمل red-team قبل النشر؛ وراقب بعده.\n\nالطبقات المعتمدة على prompt بتقلل احتمال النتايج السيئة بس. أما الطبقات الـ **Deterministic** فبتشتغل بره الموديل: `PreToolUse` hook يقدر يمنع call، لكن `PostToolUse` hook لأ لأن الـ tool خلاص اشتغلت، و**deny rules** بتوقف tool تمامًا، و`ConfigChange` hooks بتراجع تغييرات الإعدادات. النشر الـ secure-by-design بيفترض إن بعض الهجمات هتنجح وبيحد من الضرر بـ **least privilege**: قواعد allow وask وdeny، وproxy بيحقن الـ credentials، وIAM أدنى، وservice accounts وWorkload Identity Federation، وتدوير الـ keys وفحصها، وZDR أو HIPAA readiness للخصوصية.",
+ "decisions": [
+  [
+   "مساعد إيميل بيستخدمه موظفين متحقق منهم بيستلم إيميل بيقول لـ Claude يعمل forward للـ mailbox.",
+   "Indirect prompt injection: المستخدم موثوق والتعليمة جاية من محتوى طرف تالت."
+  ],
+  [
+   "customer support agent محتاج فحص رخيص بيعلّم المدخلات المسيئة قبل الـ turn الرئيسي.",
+   "call لموديل خفيف (Claude Haiku) بيصنّف رسالة المستخدم بـ constrained structured output قبل ما توصل للمحادثة الرئيسية."
+  ],
+  [
+   "مستخدم بيفعّل refusal الخاص بفلترة المحتوى مرارًا في أسبوع واحد.",
+   "قوله إنه بيخالف سياسات الاستخدام وفكّر في throttling أو حظر؛ اتعامل مع المخالفين المتكررين على مستوى الحساب."
+  ],
+  [
+   "مطور حاطط \"summarize this in three bullets\" جوه محتوى الـ `tool_result`.",
+   "Claude ممكن يتجاهلها أو يعلّمها كـ injection؛ حطها في user turn بعد الـ `tool_result` (أو mid-conversation system message في الموديلات المدعومة)."
+  ],
+  [
+   "الفريق خلّص السياسة وفحص الـ output والتحديد لـ agent بيقرا مستندات.",
+   "اعمل له red-team قبل الإطلاق بمستندات وإيميلات ونتايج tools فيها محاولات injection مقصودة."
+  ],
+  [
+   "محتاج توقف tool call قبل ما تشتغل.",
+   "استخدم `PreToolUse` hook (exit 2) أو deny rule؛ الـ `PostToolUse` بيعرض stderr لـ Claude بس لأن الـ tool خلاص اشتغلت."
+  ],
+  [
+   "admin بيجهّز موظف جديد مهمته يدير API keys لـ workspace الفريق بس، من غير أعضاء ولا billing.",
+   "اديه دور developer: Workbench وإدارة API keys من غير إدارة الأعضاء أو الـ billing."
+  ],
+  [
+   "متعاقدين محتاجين وصول برمجي غير بشري محدد على workloads من غير keys شخصية طويلة العمر.",
+   "Service accounts بتتوثق عن طريق Workload Identity Federation، ومربوطة بـ scopes بقواعد federation."
+  ],
+  [
+   "خدمة CI أو production محتاجة هوية خاصة بيها.",
+   "الـ admin بيعمل service account؛ ماتشاركش key حد بعينه. الـ workspace key legacy وبيتصرف كأنه مفيش حد."
+  ],
+  [
+   "organization واحدة عندها ZDR وتانية اتعملت لمنتج جديد.",
+   "الـ organization الجديدة مش مغطاة لحد ما الـ ZDR يتفعّل لها لوحدها."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه الـ threat models التنين؟",
+   "Jailbreaks والـ direct injection (المستخدم هو المهاجم) والـ indirect injection (مستخدم موثوق ومحتوى طرف تالت عدائي)."
+  ],
+  [
+   "إيه مثال AcmeFinBot؟",
+   "bot مستشار مالي بتوجيهات تنظيمية في الـ system prompt، وtool اسمها `harmlessness_screen` على كل استعلام، ورسالة رفض ثابتة."
+  ],
+  [
+   "`PostToolUse` hook بيعمل إيه مع exit 2؟",
+   "بيعرض stderr لـ Claude؛ مايقدرش يمنع لأن الـ tool خلاص اشتغلت."
+  ],
+  [
+   "`ConfigChange` hook بيعمل إيه؟",
+   "بيراجع أو بيمنع تغييرات الإعدادات أثناء الـ session، ما عدا تغييرات `policy_settings` اللي ماتتمنعش."
+  ],
+  [
+   "تطبيقات Agent SDK تقدر تستخدم hooks؟",
+   "أيوه: بتشغّل filesystem hooks من `settings.json` وبتقبل programmatic hooks، يعني callbacks بتتمرر لـ `query()`."
+  ],
+  [
+   "الـ Workload Identity Federation بيحل محل إيه؟",
+   "الـ key الثابت، بـ token قصير العمر بيتبدل من token بتاع الـ identity provider بتاعك؛ وقاعدة federation بتحدد أنهي هويات تقدر تتوثق."
+  ],
+  [
+   "إيه أنواع الـ keys التلاتة في الـ Console؟",
+   "Personal key (بيتصرف باسمك)، وservice account key (بيتصرف باسم الـ service account)، وworkspace key (legacy، بيتصرف كأنه مفيش حد)."
+  ],
+  [
+   "credential proxy زي Envoy `credential_injector` بيعمل إيه؟",
+   "بيتحقق من الـ requests، وبيفرض allowlist للدومينات، وبيضيف الـ credential، وبيسجّل الـ traffic؛ والـ agent عمره ما بيشوفه."
+  ],
+  [
+   "Anthropic بتتعامل إزاي مع Claude key اتلقى في repo عام؟",
+   "عن طريق Secret scanning partner program بتاع GitHub بتعطّل الـ key أوتوماتيك وبتبعت إيميل للمالك."
+  ],
+  [
+   "الـ Activity Feed بيحتفظ بالبيانات قد إيه؟",
+   "6 سنين؛ وبعض الاحتفاظ خارج ZDR وHIPAA readiness."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "فحص على صندوق الشات بيحمي من صفحات ويب مسمومة.",
+   "why": "Input screens موجهة لمستخدمين عدائيين، مش لمحتوى الطرف التالت اللي Claude بيقراه.",
+   "fix": "استخدم ضوابط هيكلية وفحص output الـ tools للـ indirect injection."
+  },
+  {
+   "trap": "عمل escape لنتايج الـ tools بيحمي من مستخدم مسيء.",
+   "why": "الـ JSON encoding بيحمي حد المحتوى بس.",
+   "fix": "اعمل الطبقتين: ضوابط مدخلات المستخدم وضوابط المحتوى غير الموثوق."
+  },
+  {
+   "trap": "PostToolUse hook يقدر يمنع فعل خطير.",
+   "why": "الـ tool تكون خلاص اشتغلت لحد ساعتها.",
+   "fix": "امنع بـ `PreToolUse` hook أو deny rule."
+  },
+  {
+   "trap": "الـ guardrails المعتمدة على prompt قوية زي الـ deterministic.",
+   "why": "الـ Prompts والـ classifiers بتقلل الاحتمال بس مابتخليش النتايج السيئة مستحيلة.",
+   "fix": "ضيف hooks وdeny rules وتحديد least-privilege بره الموديل."
+  },
+  {
+   "trap": "المراقبة بعد الإطلاق بتحل محل الاختبار قبله.",
+   "why": "المراقبة ممارسة مستمرة ومابتختبرش الطبقات مسبقًا.",
+   "fix": "اعمل red-team قبل النشر، وبعدين كمّل تحليل الـ outputs وحسّن."
+  },
+  {
+   "trap": "قاعدة صلاحيات بتدّي احتواء بمستوى sandbox.",
+   "why": "القواعد بوابة؛ وClaude Code مابيحكمش على الخطورة من آثار الأمر.",
+   "fix": "استخدم sandboxing على مستوى الـ OS أو containers أو gVisor أو VMs."
+  }
+ ],
+ "tips": [
+  "أسئلة السيناريوهات بتعتمد على تحديد أنهي طبقة بتشتغل فين: قبل المحادثة (screen)، جوه الـ prompt، على output الـ tool، وقت التنفيذ (hook/deny)، أو على مستوى الحساب (المخالفين المتكررين).",
+  "أسئلة الهوية بتفضّل service accounts وWorkload Identity Federation وأضيق دور على keys admin مشتركة.",
+  "افتكر الترتيب: red-team قبل النشر، ومراقبة بعده."
+ ],
+ "kc": [
+  [
+   "Guardrail layering (defense in depth) (تعدد طبقات الحماية)",
+   "مفيش ضابط واحد بيوقف كل إساءة استخدام. النشر الآمن بيكدّس طبقات مستقلة: فحوصات على المدخلات، وsystem prompt متقوّي، ومعالجة هيكلية للمحتوى غير الموثوق، وفحوصات على output الـ tools، وصلاحيات محدودة بدقة، ومراقبة. لما طبقة تفوّت هجوم، اللي بعدها لسه ممكن تلقطه."
+  ]
+ ],
+ "obj": [
+  "اشرح ليه مدخلات المستخدم ومحتوى الطرف التالت محتاجين طبقات guardrail مختلفة",
+  "طبّق ضوابط content-policy: harmlessness screens وinput validation وsystem prompts قايمة على القيم والتعامل مع المخالفين المتكررين",
+  "هيكل محتوى الـ tools غير الموثوق عشان Claude يعامله كبيانات، وافحص outputs الـ tools قبل ما Claude يتصرف بناءً عليها",
+  "اجمع الطبقات في defense in depth، واعمل red-team قبل النشر، وفرّق بين الـ guardrails المعتمدة على prompt والـ deterministic",
+  "طبّق least privilege على tools الـ agent بقواعد صلاحيات allow وask وdeny",
+  "صمم identity and access management للـ agents: صلاحيات IAM أدنى وcredentials بتتحقن عن طريق proxy",
+  "خزّن وبدّل وافحص API keys بالممارسات الموثقة من Anthropic",
+  "استخدم ترتيبات data-retention وzero data retention (ZDR) عشان تحقق متطلبات الخصوصية"
+ ],
+ "kc_en": [
+  [
+   "Guardrail layering (defense in depth) ",
+   "No single control stops every misuse. A safe deployment stacks independent layers: screens on input, a hardened system prompt, structural handling of untrusted content, screens on tool output, narrowly scoped privileges, and monitoring. When one layer misses an attack, the next one can still catch it."
+  ]
+ ],
+ "obj_en": [
+  "Explain why user input and third-party content need different guardrail layers",
+  "Apply content-policy controls: harmlessness screens, input validation, value-based system prompts and repeat-offender handling",
+  "Structure untrusted tool content so Claude treats it as data, and screen tool outputs before Claude acts on them",
+  "Combine layers into defense in depth, red-team before deployment, and tell prompted guardrails apart from deterministic ones",
+  "Apply least privilege to an agent's tools with allow, ask and deny permission rules",
+  "Design identity and access management for agents: minimal IAM permissions and credentials injected through a proxy",
+  "Store, rotate and scan for API keys using Anthropic's documented practices",
+  "Use data-retention and zero data retention (ZDR) arrangements to meet privacy requirements"
+ ]
+}

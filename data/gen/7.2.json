@@ -1,0 +1,41 @@
+{
+ "code": "7.2",
+ "summary": "No single control stops every misuse, so a safe deployment uses **guardrail layering** (defense in depth). Controls depend on the adversary. When the user is hostile, apply a harmlessness screen (a lightweight model such as Claude Haiku 4.5 with structured output like `is_harmful`), input validation, value-based system prompts with a fixed refusal wording, and responses to repeat offenders such as throttling or banning. When the user is trusted but content is hostile, treat it structurally: untrusted content only in `tool_result` blocks, labelled with its source, backed by a system prompt policy, JSON-encoded, with your own instructions kept out of tool results, and screened with an `injection_suspected` classifier. Red-team before deployment; monitor after.\n\nPrompted layers only make bad outcomes less likely. **Deterministic** layers run outside the model: a `PreToolUse` hook can block a call, a `PostToolUse` hook cannot because the tool already ran, **deny rules** stop a tool entirely, and `ConfigChange` hooks audit settings changes. Secure-by-design deployment assumes some attacks succeed and limits damage through **least privilege**: allow, ask and deny rules, a credential-injecting proxy, minimal IAM, service accounts and Workload Identity Federation, key rotation and scanning, and ZDR or HIPAA readiness for privacy.",
+ "decisions": [
+  ["An email assistant used by vetted employees receives an email telling Claude to forward the mailbox.", "Indirect prompt injection: the user is trusted and the instruction comes through third-party content."],
+  ["Customer support agent needs a cheap check that flags abusive input before the main turn.", "A lightweight model call (Claude Haiku) classifies the user message with constrained structured output before it reaches the main conversation."],
+  ["A user repeatedly triggers the content filtering refusal in one week.", "Tell them they violate usage policies and consider throttling or banning; handle repeat offenders at account level."],
+  ["Developer puts \"summarize this in three bullets\" inside the `tool_result` content.", "Claude may ignore it or flag it as injection; put it in a user turn after the `tool_result` (or a mid-conversation system message on supported models)."],
+  ["Team finished policy, output screening and scoping for a document-reading agent.", "Red-team it before launch with documents, emails and tool outputs that deliberately contain injection attempts."],
+  ["Need to stop a tool call before it runs.", "Use a `PreToolUse` hook (exit 2) or a deny rule; `PostToolUse` only shows stderr to Claude because the tool already ran."],
+  ["Admin provisions a hire who only manages API keys for the team's workspace, no members or billing.", "Assign the developer role: Workbench and API key management without member or billing management."],
+  ["Contractors need programmatic non-human access scoped to workloads without long-lived personal keys.", "Service accounts authenticated through Workload Identity Federation, mapped to scopes by federation rules."],
+  ["CI or production service needs its own identity.", "Admin creates a service account; do not share one person's key. A workspace key is legacy and acts as no one."],
+  ["One organization has ZDR and a second is created for a new product.", "The new organization is not covered until ZDR is enabled for it separately."]
+ ],
+ "terms": [
+  ["What are the two threat models?", "Jailbreaks and direct injection (the user is the adversary) and indirect injection (trusted user, hostile third-party content)."],
+  ["What is the AcmeFinBot example?", "A financial-advisor bot with regulatory system prompt directives, a `harmlessness_screen` tool on every query, and a fixed refusal message."],
+  ["What does a `PostToolUse` hook do with exit 2?", "Shows stderr to Claude; it cannot block because the tool has already run."],
+  ["What does a `ConfigChange` hook do?", "Audits or blocks settings changes during a session, except `policy_settings` changes, which cannot be blocked."],
+  ["Can Agent SDK apps use hooks?", "Yes: it runs filesystem hooks from `settings.json` and accepts programmatic hooks, callbacks passed to `query()`."],
+  ["What does Workload Identity Federation replace?", "A static key, with a short-lived token exchanged from your identity provider's token; a federation rule decides which identities may authenticate."],
+  ["What are the three Console key types?", "Personal key (acts as you), service account key (acts as the service account), workspace key (legacy, acts as no one)."],
+  ["What does a credential proxy such as Envoy `credential_injector` do?", "Validates requests, enforces a domain allowlist, adds the credential and logs traffic; the agent never sees it."],
+  ["How does Anthropic handle a Claude key found in a public repo?", "Via GitHub's Secret scanning partner program it deactivates the key automatically and emails the owner."],
+  ["How long does the Activity Feed retain data?", "6 years; some retention sits outside ZDR and HIPAA readiness."]
+ ],
+ "traps": [
+  {"trap": "A screen on the chat box protects against poisoned web pages.", "why": "Input screens target hostile users, not third-party content Claude reads.", "fix": "Use structural controls and tool-output screening for indirect injection."},
+  {"trap": "Escaping tool results protects against an abusive user.", "why": "JSON encoding only protects the content boundary.", "fix": "Layer both: user-input controls and untrusted-content controls."},
+  {"trap": "A PostToolUse hook can block a dangerous action.", "why": "The tool has already run by then.", "fix": "Block with a `PreToolUse` hook or a deny rule."},
+  {"trap": "Prompted guardrails are as strong as deterministic ones.", "why": "Prompts and classifiers lower likelihood but do not make bad outcomes impossible.", "fix": "Add hooks, deny rules and least-privilege scoping outside the model."},
+  {"trap": "Monitoring after launch replaces pre-launch testing.", "why": "Monitoring is the ongoing practice and does not test the layers beforehand.", "fix": "Red-team before deployment, then keep analyzing outputs and refine."},
+  {"trap": "A permission rule gives sandbox-level containment.", "why": "Rules are a gate; Claude Code does not judge danger from a command's effects.", "fix": "Use OS-level sandboxing, containers, gVisor or VMs."}
+ ],
+ "tips": [
+  "Scenario questions turn on identifying which layer acts where: before conversation (screen), inside the prompt, on tool output, at execution (hook/deny), or at account level (repeat offenders).",
+  "Identity questions favour service accounts, Workload Identity Federation and the narrowest role over shared admin keys.",
+  "Remember order: red-team before deployment, monitor after."
+ ]
+}

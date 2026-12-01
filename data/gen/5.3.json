@@ -1,0 +1,41 @@
+{
+ "code": "5.3",
+ "summary": "Every model choice weighs capability, speed and cost. The four current tiers all handle text and image input, vision and tool use, so the question is how well, how fast and at what price. **Claude Fable 5.1** is the most capable, for hours-long agents and deep research. **Opus 5.5** is where most workloads start: autonomous coding, large refactors, computer use. **Sonnet 5.5** balances speed and capability. **Haiku 4.5** has the lowest latency and price, a 200K window and 64K max output (others 1M and 128K), and is the only tier using extended thinking instead of adaptive.\n\nStart small and step up for prototyping, tight latency and simple high-volume work; start capable and step down when accuracy matters more than cost. Settle it with evals and compare cost per completed task. **Effort** (`output_config.effort`: `low`, `medium`, `high`, `xhigh`, `max`) tunes token spend on one model; Opus 5.5 defaults to `medium`, most others to `high`, and Haiku 4.5 has no effort. **Fast mode** gives up to 2.5x output tokens per second on Opus 5.5, 5 and 4.8 at premium price (Opus 5.5: $8 and $40 versus $4 and $20 per MTok).\n\nOn newer models, `budget_tokens`, `disabled` thinking, non-default sampling values, prefill and forced `tool_choice` return 400. Silent breaks include a leading thinking block, with `display` defaulting to `omitted`.",
+ "decisions": [
+  ["Real-time support chat widget, under a second, high volume, tight budget", "Start with Claude Haiku 4.5: lowest latency and price."],
+  ["Millions of short, simple messages to classify in real time", "Haiku 4.5, the real-time, high-volume, cost-sensitive tier."],
+  ["Autonomous coding agent working several hours on large refactors", "Opus tier at `xhigh` effort (Opus 4.8 in the exam item); `xhigh` is the best setting for most coding and agentic work on Opus 4.8 and 4.7."],
+  ["Opus 5.5 still falls short at xhigh or max on long-horizon agentic work", "Step up to Claude Fable 5.1."],
+  ["Cost too high but quality is fine", "Lower the effort on the model you already use."],
+  ["Upgrading opus-4-6 to opus-4-8 now fails with 400 on thinking enabled with budget_tokens", "Switch to `{type: \"adaptive\"}` and steer depth with `output_config.effort`."],
+  ["Team sets display omitted on Sonnet 4.6 to cut the bill", "Only first-text-token latency improves; thinking tokens are still billed."],
+  ["Move from Opus 4.8 to 5.5 and replies are blank though 200", "Code reads content[0], now an empty thinking block; select blocks by their `type`."],
+  ["Need exact thinking budget at lowest price per token", "Haiku 4.5: it rejects adaptive and supports extended thinking with `budget_tokens`."],
+  ["Router falls back from Opus 5.5 to Sonnet 5.5 mid-conversation", "Thinking blocks from Opus 5.5 are removed with no error and not billed, so the model runs without earlier reasoning."]
+ ],
+ "terms": [
+  ["Which tier is the most capable?", "Claude Fable 5.1."],
+  ["Haiku 4.5 context window and max output?", "200K context, 64K max output; other three tiers 1M and 128K."],
+  ["Five effort levels?", "`low`, `medium`, `high`, `xhigh`, `max`."],
+  ["Default effort for Opus 5.5 versus most models?", "Opus 5.5 defaults to `medium`; most models default to `high`."],
+  ["Which model does not support effort?", "Claude Haiku 4.5."],
+  ["Which models support fast mode?", "Opus 5.5, Opus 5 and Opus 4.8; Opus 4.7 rejects it."],
+  ["Fast mode price on Opus 5.5?", "$8 input and $40 output per MTok, double the standard $4 and $20."],
+  ["Valid budget_tokens range for extended thinking?", "At least 1,024 and less than `max_tokens`; a target, not a hard cap."],
+  ["What are display values and which default on Opus 5.5?", "`summarized`, `omitted`, `updates` (beta); `omitted` is the default on Opus 5.5 and newer."],
+  ["Which lowest thinking setting does Sonnet 5.5 have and its limit?", "`between_tools`; works at low, medium and high effort, returns 400 at xhigh or max."]
+ ],
+ "traps": [
+  {"trap": "Fast mode is a smaller, cheaper variant of Opus.", "why": "It runs the same weights on faster inference and costs more.", "fix": "It raises output tokens per second at premium pricing; effort is the cost lever."},
+  {"trap": "Compare models by price per token.", "why": "A pricier model can finish tasks with fewer tokens or steps.", "fix": "Compare cost per completed task using evals on your real prompts."},
+  {"trap": "Setting display to omitted lowers cost.", "why": "Thinking tokens are still generated and billed as output.", "fix": "Omitted only speeds delivery; use effort to reduce spend."},
+  {"trap": "Sonnet is the only fast model with tool use.", "why": "All four current models support tool use and vision.", "fix": "Choose by latency, price and capability, not feature presence."},
+  {"trap": "Keep thinking enabled with budget_tokens when upgrading to newer Opus.", "why": "Opus 5.5, Sonnet 5.5, Fable 5.1 and Opus 4.8 reject manual budgets with 400.", "fix": "Use adaptive thinking and effort."},
+  {"trap": "Forcing a tool with tool_choice any or tool still works on Opus 5.5 and Sonnet 5.5.", "why": "Those models return 400 for it.", "fix": "Send `tool_choice: auto`, mark the tool `strict: true` and instruct when to call it."}
+ ],
+ "tips": [
+  "Scenario questions name a workload and expect the matching tier (Haiku for real-time volume, Opus for long coding agents, Fable when Opus falls short).",
+  "Migration questions test which settings now return 400 and which changes are silent, such as a leading thinking block or default effort.",
+  "Effort versus fast mode: effort changes how much work and cost, fast mode changes only delivery speed."
+ ]
+}

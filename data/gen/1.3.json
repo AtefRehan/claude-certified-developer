@@ -1,0 +1,38 @@
+{
+ "code": "1.3",
+ "summary": "Start with the simplest design: often one well-prompted LLM call with retrieval and examples. When that is not enough there are five **workflow patterns** where your code fixes the path: prompt chaining, routing, parallelization (sectioning or voting), orchestrator-workers and evaluator-optimizer. Use an agent only when the steps cannot be known in advance.\n\nThe design choice is also who drives the tool-use loop, which you read from `stop_reason`: `tool_use`, `end_turn`, `max_tokens`, `stop_sequence`, `refusal`, and `pause_turn` for server tools. With the Agent SDK the loop runs inside the library. Frameworks such as the Claude Agent SDK, Strands, LangGraph and PydanticAI hide prompts, so call the API directly when a pattern needs a few lines or you must inspect what Claude received.\n\nTool results fill the context window fastest, and growing context causes **context rot**. **Subagents** isolate work: only the final message returns to the parent. To continue a subagent across `query()` calls you need the session ID and the agent ID. For knowledge that outlives a session, the **memory tool** stores files under `/memories`, runs client-side, and your application performs the file operations.",
+ "decisions": [
+  ["Refactor of a large codebase where the files and number of edits are only known after inspecting the code", "Orchestrator-workers: subtasks emerge at runtime and are delegated to workers, then synthesized."],
+  ["Draft in English, gate on length and tone, then translate to three languages in a fixed sequence", "Prompt chaining with a programmatic gate between steps, not an evaluator-optimizer loop."],
+  ["Tickets are classified as billing, technical or account-access, each handled by a category-specific prompt", "Routing: a classifier directs each input to a specialized downstream prompt."],
+  ["The same pull request goes to four differently worded review prompts and is flagged if any finds a vulnerability", "Parallelization by voting: the same task runs several times and the outputs are combined."],
+  ["A framework-built agent calls the wrong tool and nobody can see the tool descriptions Claude received", "Rebuild the flow directly on the API so every prompt and response is visible; the framework hides the root cause."],
+  ["Twenty file reads to find one function bloat the history for every later turn", "Delegate to a subagent so only its final message returns to the parent."],
+  ["A follow-up `query()` should continue the endpoint-finder subagent instead of searching again", "Pass `resume` with the session ID from `ResultMessage` and include the agent ID from the `Agent` tool result in the prompt."],
+  ["A subagent hit `maxTurns` and returned partial output", "Resume it; it finishes with the context it already built."],
+  ["An agent must start next week's task already knowing what it learned this week", "Enable the memory tool so files under `/memories` persist across sessions."]
+ ],
+ "terms": [
+  ["Which fixes subtasks in code: sectioning or orchestrator-workers?", "Sectioning fixes them before the run; in orchestrator-workers the model decides them at runtime."],
+  ["What does `stop_reason` `pause_turn` mean?", "A server tool's internal loop hit its iteration limit; re-send the conversation including the paused response to continue."],
+  ["What does `stop_reason` `tool_use` mean versus `end_turn`?", "`tool_use`: Claude wants a client tool run. `end_turn`: Claude produced a final answer."],
+  ["What is context rot?", "Accuracy and recall degrade as token count grows in the context window."],
+  ["Where are subagents defined in the Agent SDK?", "In the `agents` option of `query()`, or as markdown files in `.claude/agents/`; there is also a built-in general-purpose subagent via the `Agent` tool."],
+  ["Which two IDs are needed to resume a subagent?", "The session ID from the `ResultMessage` and the agent ID from the `Agent` tool result text."],
+  ["What does compaction do?", "Replaces older turns with a summary Claude writes on the server so one conversation stays within the window."],
+  ["Where does the memory tool store files, and who runs it?", "Under `/memories`; it runs client-side, your app performs operations and returns a `tool_result` block."],
+  ["Why use the memory tool over a homemade one?", "Anthropic publishes its schema, so Claude is trained on it and calls it more reliably."],
+  ["Give two cases to call the API directly instead of a framework.", "A pattern needs only a few lines of code, or you must inspect exactly what Claude received."]
+ ],
+ "traps": [
+  {"trap": "Use orchestrator-workers whenever work is split among several LLM calls.", "why": "When subtasks and their order are known up front, an orchestrator adds flexibility the task does not need.", "fix": "Chaining for fixed sequences, routing for known categories, sectioning for fixed independent parts; orchestrator-workers only when subtasks are unpredictable."},
+  {"trap": "Resuming only needs the session ID.", "why": "The session ID gives access to the transcript but does not say which subagent to continue.", "fix": "Both are needed: `resume` with the session ID, plus the agent ID in the prompt."},
+  {"trap": "Memory files live on Anthropic's servers like server-tool results.", "why": "Claude only requests file operations.", "fix": "The memory tool is client-side: your application stores the files wherever you control."},
+  {"trap": "Compaction or resuming gives an agent knowledge across tasks.", "why": "Resuming carries one transcript forward and compaction only keeps one conversation inside the window.", "fix": "Cross-session knowledge requires storage outside the context window, such as the memory tool."},
+  {"trap": "A subagent's tool calls and results are visible in the parent's conversation.", "why": "Isolation is the point; intermediate output stays in the subagent.", "fix": "Only the subagent's final message lands in the parent."}
+ ],
+ "tips": [
+  "Pattern-matching questions give a short scenario; decide whether the path is fixed, classified, parallel, evaluated in a loop or decided at runtime.",
+  "Questions on frameworks favour calling the API directly when visibility into prompts is the problem."
+ ]
+}

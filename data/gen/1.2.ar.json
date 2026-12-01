@@ -1,0 +1,146 @@
+{
+ "code": "1.2",
+ "summary": "أي Claude agent بيشغّل نفس الدورة: prompt، tool calls، النتايج ترجع، وتتكرر لحد ما يجي رد من غير tool call. خيارات البناء بتختلف في مين بيكتب ويشغّل الـ **agent harness** ده. مع الـ **Client SDK** إنت بتكتب الـ tool loop بنفسك (أو بتستخدم beta tool runner) وبتعرّف وبتشغّل كل tool، وده الأحسن للـ loops المخصصة والتحكم الدقيق. الـ **Agent SDK** هو library بـ Python أو TypeScript بتشغّل الـ loop بتاعة Claude Code، والـ built-in tools، والـ permissions، والـ sessions، والـ hooks، والـ subagents، ودعم الـ MCP جوه الـ process بتاعك. في **Claude Managed Agents** Anthropic هي اللي بتستضيف الـ harness؛ وإنت بتظبط أربع مفاهيم: agent، environment، session، وevents. الـ Managed Agents ممكن تشتغل في cloud sandbox بتاع Anthropic أو في self-hosted sandbox، ومش مؤهلة حاليًا لـ ZDR أو HIPAA BAA.\n\nفي الـ Agent SDK، الـ `query()` هي الـ loop. بتطلّع `SystemMessage` (subtype `init`)، وأزواج `AssistantMessage` و`UserMessage`، وبعدين `ResultMessage`. بتتحكم فيها بـ `allowedTools` و`disallowedTools` و`permissionMode` و`canUseTool` و`maxTurns` و`maxBudgetUsd` و`settingSources`. الـ Hooks بتشغّل الكود بتاعك في نقط ثابتة، والـ subagents بتتعرّف في option اسمها `agents` وبتتشغّل من خلال tool اسمها `Agent`.",
+ "decisions": [
+  [
+   "فريق عايز file وshell tools بتاعة Claude Code والـ hooks والـ sessions جوه Python service بتاعتهم من غير ما يكتبوا الـ tool loop",
+   "Agent SDK: بتشغّل الـ loop والـ built-in tools بتاعة Claude Code كـ library في process إنت اللي بتشغّله."
+  ],
+  [
+   "الـ loop نفسها هي المنتج، زي قاعدة إيقاف مخصصة أو trimming مخصص للـ context",
+   "Client SDK: إنت بتكتب الـ loop (أو بتستخدم beta tool runner) وبتحتفظ بتحكم دقيق."
+  ],
+  [
+   "sessions طويلة ومتزامنة تاخد ساعات، والفريق الصغير مش هيشغّل sandboxes ولا session storage",
+   "Managed Agents: Anthropic بتشغّل الـ harness، وsandbox لكل session، والـ event log."
+  ],
+  [
+   "agent لازم يوصل لـ internal service من غير route عام، وAnthropic هي اللي تشغّل الـ agent loop",
+   "Managed Agents مع self-hosted sandbox: الـ orchestration يفضل عند Anthropic، والـ tools بتشتغل في الشبكة بتاعتك."
+  ],
+  [
+   "الداتا ممنوع تخرج برا حدود الشبكة أو الشغل محتاج compliance وaudit controls بتاعتك",
+   "Self-hosted sandbox؛ غير كده الـ cloud environment معناه بنية تحتية أقل تشغّلها."
+  ],
+  [
+   "agent مينفعش يكتب في `.env` أبدًا، حتى لو حد بعدين شغّل الـ session في `bypassPermissions`",
+   "سجّل `PreToolUse` hook متطابق مع `Write|Edit` بيرجّع `permissionDecision` بقيمة `deny`؛ رفض الـ hook ثابت في كل permission mode."
+  ],
+  [
+   "وجّه كل Write call لـ `/sandbox` من غير ما تقول للموديل ولا تطلب موافقة",
+   "الـ hook بيرجّع `permissionDecision` بقيمة `allow` مع `updatedInput` بيعدّل `file_path`؛ الـ `updatedInput` محتاج `allow` عشان يشتغل."
+  ],
+  [
+   "agent للقراءة بس لازم ميقدرش يشغّل Bash",
+   "حط Bash في `disallowedTools`؛ الـ `allowedTools` بتعمل auto-approve بس ومش بتقيّد."
+  ],
+  [
+   "احفظ المحادثة كاملة قبل ما الـ SDK يلخّص التاريخ القديم",
+   "استخدم `PreCompact` hook لأرشفة الـ transcript."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه هو الـ agent harness؟",
+   "الكود اللي بيشغّل الـ loop حوالين الموديل: بيبعت الـ prompt، وينفّذ الـ tools المطلوبة، وبيرجّع النتايج، وبيقرر يوقف امتى."
+  ],
+  [
+   "إيه هي الأربع building blocks في Managed Agents؟",
+   "Agent (model، prompt، tools، MCP servers، skills)، environment، session، events."
+  ],
+  [
+   "الـ `query()` بتطلّع الرسايل بأي ترتيب؟",
+   "`SystemMessage` init، دورات `AssistantMessage` و`UserMessage`، `AssistantMessage` نصي نهائي، وبعدين `ResultMessage`."
+  ],
+  [
+   "الـ `ResultMessage` فيها إيه؟",
+   "النتيجة، استخدام الـ tokens، التكلفة، والـ session ID."
+  ],
+  [
+   "أنهي options في `query()` بتحط حد للتشغيل؟",
+   "`maxTurns` بتحدد الـ turns و`maxBudgetUsd` بتحدد الصرف؛ الـ `subtype` بيبيّن أنهي حد اتضرب، و`success` بس هو اللي فيه نص `result`."
+  ],
+  [
+   "إزاي تكمّل بعد `error_max_turns`؟",
+   "احفظ الـ session ID وكمّل نفس الـ session بحد أعلى."
+  ],
+  [
+   "الـ `settingSources: [\"project\"]` بتعمل إيه؟",
+   "بتحمّل CLAUDE.md والـ skills والـ filesystem hooks من الـ working directory."
+  ],
+  [
+   "أنهي fields بتعرّف subagent في `agents`؟",
+   "`description` (إمتى تستخدمه)، `prompt` (سلوكه)، `tools` (يقدر يعمل إيه)، `model` (override اختياري)."
+  ],
+  [
+   "أنهي tool بتشغّل subagent، واسمها القديم إيه؟",
+   "الـ tool `Agent`، وكانت اسمها `Task` في نسخ الـ SDK القديمة؛ اتأكد إنك بتطابق الاسمين."
+  ],
+  [
+   "أنهي hook events بتشتغل في TypeScript بس؟",
+   "`SessionStart` و`SessionEnd` و`PostCompact`."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "كتابة الـ tools في `allowedTools` بتقيّد الـ agent على الـ tools دي.",
+   "why": "بتعمل auto-approve ليها بس؛ الـ tools اللي مش مكتوبة تفضل متاحة وبتروح للـ permission mode والـ `canUseTool`.",
+   "fix": "استخدم `disallowedTools` عشان تمنع tools بشكل قاطع."
+  },
+  {
+   "trap": "تعليمة في الـ system prompt كفاية عشان تبعّد الـ agent عن ملفات الأسرار.",
+   "why": "دي مجرد إرشاد ممكن الموديل يحيد عنه، والـ runtime مش بيفرضها.",
+   "fix": "استخدم `PreToolUse` hook بيرفض؛ الـ hooks deterministic وثابتة حتى في `bypassPermissions`."
+  },
+  {
+   "trap": "تاني `query()` call بتفتكر شغل الأولى.",
+   "why": "كل `query()` بتبدأ session جديدة بشكل افتراضي.",
+   "fix": "مرّر `resume` مع الـ session ID عشان تحمّل الـ transcript."
+  },
+  {
+   "trap": "الـ self-hosted sandbox بيخلّي كل الداتا بعيد عن Anthropic.",
+   "why": "مدخلات ومخرجات الـ tools لسه بترجع للـ control plane بتاع Anthropic، اللي بيشتغل عليه Claude.",
+   "fix": "الـ self-hosting بيخلّي الملفات والـ processes والوصول للشبكة تحت سيطرتك، مش الـ orchestration."
+  },
+  {
+   "trap": "الـ Managed Agents تمام لـ workloads بـ zero-data-retention.",
+   "why": "الـ sessions بتخزّن التاريخ وحالة الـ sandbox والـ outputs عند Anthropic.",
+   "fix": "مش مؤهلة حاليًا لـ ZDR أو HIPAA BAA؛ تقدر تمسح الـ sessions والملفات من خلال الـ API."
+  }
+ ],
+ "tips": [
+  "السيناريوهات بتوصف مين المفروض يشغّل الـ loop والـ sandbox؛ طابق Client SDK أو Agent SDK أو Managed Agents (cloud أو self-hosted) مع القيود دي.",
+  "أسئلة الـ guardrails بتفضّل الـ hooks على الـ prompts أو الـ modes، لأن رفض الـ hook مفروض في كل permission mode.",
+  "اعرف أسماء الـ options بالظبط وترتيب رسايل `query()`، ومنها إن `allowedTools` مش بتقيّد."
+ ],
+ "kc": [
+  [
+   "الـ Agent harness",
+   "الـ harness هو الكود اللي بيشغّل الـ agent loop حوالين الموديل. بيبعت الـ prompt، وينفّذ الـ tools اللي Claude بيطلبها، وبيرجّع النتايج، وبيقرر يوقف امتى. طرق بناء Claude agent بتختلف في الأغلب في مين بيكتب ويشغّل الـ harness ده: إنت، ولا library في الـ process بتاعك، ولا Anthropic."
+  ]
+ ],
+ "obj": [
+  "اختار بين الـ Client SDK والـ Agent SDK وClaude Managed Agents على حسب قد إيه من الـ agent loop والـ tools والـ hosting كل واحد فيهم بيتكفّل بيه عنك",
+  "اشرح الأربع building blocks في Claude Managed Agents: agent، environment، session، وevents",
+  "فرّق بين تلات deployment models: الـ Agent SDK في الـ process بتاعك، وManaged Agents في cloud sandbox بتاع Anthropic، وManaged Agents مع self-hosted sandbox",
+  "تتبّع الرسايل اللي `query()` بتطلّعها من `SystemMessage` الـ init لحد `ResultMessage`",
+  "اظبط الوصول للـ tools وحدود الـ turns والميزانية في options الـ `query()`، واقرا الـ result subtype عشان تعرف أنهي حد وقّف التشغيل",
+  "سجّل hook callbacks للـ logging وحقن الـ context ومهام الـ lifecycle",
+  "عرّف subagents بالـ option `agents` وتعرّف على استدعاءهم في الـ message stream"
+ ],
+ "kc_en": [
+  [
+   "Agent harness",
+   "The harness is the code that runs the agent loop around the model. It sends the prompt, executes the tools Claude asks for, feeds the results back and decides when to stop. The ways to build a Claude agent mostly differ in who writes and runs that harness: you, a library in your process, or Anthropic."
+  ]
+ ],
+ "obj_en": [
+  "Choose between the Client SDK, the Agent SDK and Claude Managed Agents based on how much of the agent loop, the tools and the hosting each one handles for you",
+  "Describe the four building blocks of Claude Managed Agents: agent, environment, session and events",
+  "Tell apart three deployment models: the Agent SDK in your own process, Managed Agents in Anthropic's cloud sandbox, and Managed Agents with a self-hosted sandbox",
+  "Trace the messages query() yields from the init SystemMessage to the ResultMessage",
+  "Configure tool access, turn limits and budget limits in query() options, and read the result subtype to see which limit stopped the run",
+  "Register hook callbacks for logging, context injection and lifecycle tasks",
+  "Declare subagents with the agents option and recognise their invocation in the message stream"
+ ]
+}

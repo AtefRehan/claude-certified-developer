@@ -1,0 +1,159 @@
+{
+ "code": "8.2",
+ "summary": "الـ **MCP** ليه تلات أدوار. الـ **host** (Claude Code أو الـ agent بتاعك) بيدير instances الـ client وبيفرض الموافقة (consent) والأمان؛ كل **client** عنده connection واحد بالظبط لـ server واحد؛ والـ **server** بيعرض تلات primitives: tools الموديل يقدر ينادي عليها، وresources معرّفة بـ `uri`، وprompts وهي قوالب رسايل قابلة للاستخدام تاني. الـ features بتتفاوض: الـ server لازم يعلن capabilities (مثلًا `tools`، مع `listChanged: true` عشان يوعد بـ `notifications/tools/list_changed`) قبل ما الـ clients يقدروا يستخدموها.\n\nالـ Tools بتستخدم `tools/list` و`tools/call`؛ والـ resources بتستخدم `resources/list` و`resources/read`؛ والـ prompts بتستخدم `prompts/list` و`prompts/get`. Arguments الـ prompt الغلط بترجّع `-32602`.\n\nفيه **transports** اتنين بيشيلوا JSON-RPC. الـ **stdio** للـ servers المحلية: الـ client بيشغّل child process وبيستخدم stdin/stdout، فالـ server ما يطبعش أي حاجة تانية على stdout أبدًا (سجّل في stderr). الـ **Streamable HTTP** للـ servers البعيدة: endpoint واحد، وكل رسالة POST، والرد JSON أو SSE stream. في Claude Code، الـ URL معناه `--transport http`، وأمر التشغيل معناه `--transport stdio` والأمر بعد `--`. في الـ Agent SDK، الـ servers بتتحط في `mcpServers`، والـ tools لازم تتسمح كـ `mcp__<server>__<tool>` في `allowedTools`.",
+ "decisions": [
+  [
+   "توثيق المورّد بيقول شغّل `npx internal-tools-mcp` محليًا ومعطيش URL. أنهي transport؟",
+   "`stdio`: أمر تشغّله معناه child process محلي بيتكلم MCP على stdin/stdout."
+  ],
+  [
+   "المزوّد وثّق URL مستضاف `https://analytics.example.com/mcp`.",
+   "اضبط `\"type\": \"http\"` (Streamable HTTP) بالـ URL ده؛ و`--transport http` في Claude Code."
+  ],
+  [
+   "الـ server بيتوصّل لكن stream البروتوكول بيبوظ؛ الـ server بيستخدم `print`/`console.log`.",
+   "الـ stdout بيشيل البروتوكول في stdio. سجّل في stderr بدل كده."
+  ],
+  [
+   "اعمل auto-approve لـ tool `list_issues` بس من server `github` في الـ Agent SDK.",
+   "ضيف `mcp__github__list_issues` لـ `allowedTools`؛ و`mcp__github__*` هتوافق على كل tool في الـ server ده."
+  ],
+  [
+   "الـ agent مظبوط عليه server بس Claude مش بينادي tools بتاعته.",
+   "ضبط الـ server مش بيدّي صلاحية؛ ضيف `mcp__<server>__*` (أو tools محددة) لـ `allowedTools`."
+  ],
+  [
+   "prompt اتطلب من غير argument مطلوب.",
+   "رجّع `-32602` (Invalid params)؛ والأعطال الداخلية بترجّع `-32603`."
+  ],
+  [
+   "server سجّل tool handlers بس ماعلنش capability `tools`.",
+   "الـ tools بتاعته ماينفعش تتنادى: تفاوض الـ capabilities مُلزم."
+  ],
+  [
+   "إدخال في JSON config فيه `url` من غير `type`، والاتصال بيفشل.",
+   "Claude Code بيعتبر الإدخال من غير type هو stdio. اضبط `type` على `http` أو `sse` أو `ws`."
+  ],
+  [
+   "بتقدّم ملفات المشروع عن طريق resource template `file:///{path}`.",
+   "اتحقق من كل URI ونضّف مسارات الملفات عشان تمنع directory traversal."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه الـ primitives التلاتة لـ MCP server؟",
+   "Tools (الموديل بينادي عليها)، وresources (context بالـ URI)، وprompts (قوالب رسايل قابلة لإعادة الاستخدام)."
+  ],
+  [
+   "أنهي methods بتعرض الـ tools وبتشغّلها؟",
+   "`tools/list` (بـ pagination بـ cursor) و`tools/call` بـ `name` و`arguments`."
+  ],
+  [
+   "قواعد اسم tool صالح؟",
+   "من 1 لـ 128 حرف، حساس لحالة الحروف، حروف ASCII وأرقام و`_` و`-` و`.`، وفريد جوه الـ server."
+  ],
+  [
+   "الـ server لازم يرجّع إيه لو أعلن `outputSchema`؟",
+   "`structuredContent` مطابق ليه."
+  ],
+  [
+   "`listChanged: true` بيوعد بإيه؟",
+   "إن الـ server هيبعت `notifications/tools/list_changed` لما الـ tools تتغيّر، فالـ client يجيبها تاني."
+  ],
+  [
+   "إيه الـ error اللي بيرجع لما resource مش موجود؟",
+   "`-32602` والـ URI في `data`."
+  ],
+  [
+   "notification اتبعت بـ POST واتقبل على Streamable HTTP بياخد status إيه؟",
+   "`202 Accepted` من غير body."
+  ],
+  [
+   "الـ servers لازم تعمل إيه بخصوص header الـ `Origin`، والـ server المحلي يعمل bind على إيه؟",
+   "تتحقق منه في كل connection (ترد `403` لو غير صالح) عشان تمنع DNS rebinding؛ وتعمل bind على `127.0.0.1` مش `0.0.0.0`."
+  ],
+  [
+   "أنهي قيم Accept header لازم Streamable HTTP client يبعتها؟",
+   "الاتنين `application/json` و`text/event-stream`."
+  ],
+  [
+   "أسماء MCP servers الصالحة في Claude Code؟",
+   "حروف وأرقام وشرطات (hyphens) وunderscores بس."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الـ server اللي بيسجّل tool handlers بيبقى discoverable أوتوماتيك.",
+   "why": "الـ features بتتفاوض عن طريق capabilities معلنة.",
+   "fix": "اعلن capability `tools` (و`listChanged` لو مجموعة الـ tools بتتغيّر)."
+  },
+  {
+   "trap": "stdio server يقدر يطبع debug output بـ `console.log`.",
+   "why": "الـ stdout بيشيل JSON-RPC، فأي output زيادة بيبوّظ الـ stream.",
+   "fix": "اكتب الـ logs في stderr؛ والـ clients مايعتبروش stderr خطأ."
+  },
+  {
+   "trap": "إضافة server لـ `mcpServers` بتخلّي الـ agent يستخدم tools بتاعته.",
+   "why": "الصلاحية بتتدّي لوحدها.",
+   "fix": "اكتب الـ tools كـ `mcp__<server>__<tool>` أو `mcp__<server>__*` في `allowedTools`."
+  },
+  {
+   "trap": "الـ server يقدر يقرا المحادثة كلها عشان يبقى أنفع.",
+   "why": "التصميم بيعزل الـ servers؛ والـ host هو اللي بيحتفظ بالتاريخ كامل.",
+   "fix": "الـ server بيستلم بس الـ context اللي محتاجه."
+  },
+  {
+   "trap": "إدخال `url` في `.mcp.json` بيشتغل من غير `type`.",
+   "why": "الإدخال من غير type بيتعامل معاه كـ stdio، فبيفشل.",
+   "fix": "اضبط `type` صراحةً على `http` أو `sse` أو `ws`."
+  },
+  {
+   "trap": "أي client يقدر يتوصّل بـ servers كتير على connection واحد.",
+   "why": "كل client عنده connection واحد بالظبط لـ server واحد.",
+   "fix": "الـ host بيعمل instance من الـ client لكل server."
+  }
+ ],
+ "tips": [
+  "أسئلة الـ transport بتتحدد بالدليل: أمر تشغّله معناه stdio، وURL معناه HTTP (Streamable HTTP، أو sse).",
+  "أنماط التسمية بتتسأل عنها: `mcp__<server>__<tool>` في `allowedTools`، و`*` كـ wildcard على مستوى الـ server.",
+  "استنى أسئلة عن مين بيملك إيه: الـ host بيملك الـ consent والـ clients، والـ clients واحد لواحد، والـ servers بتقدّم primitives بس."
+ ],
+ "kc": [
+  [
+   "MCP server primitives",
+   "الـ MCP server هو برنامج صغير ومركّز بيقدّم تلات أنواع قدرات لـ host application: tools الموديل يقدر ينادي عليها، وresources بتوفّر context، وprompts بتشتغل كقوالب رسايل قابلة لإعادة الاستخدام. الـ host بيفضل ماسك التحكم في المحادثة، والـ server بيرد بس على الطلبات اللي بتوصله."
+  ]
+ ],
+ "obj": [
+  "اوصف أدوار host وclient وserver في معمارية MCP",
+  "اشرح إزاي الـ server بيعلن features بتاعته عن طريق capability declaration",
+  "عرّف tool بـ inputSchema صالح وارجّع نتايج نصية أو منظّمة",
+  "اعرض resources وresource templates، وأمّن resources الـ file://",
+  "انشر prompts بـ parameters وارجّع error codes الصح",
+  "اختار بين stdio وStreamable HTTP كنمط تواصل، وخلّي stdout بتاع stdio server نضيف",
+  "طبّق قواعد stdio transport للـ stdout وstderr والـ shutdown",
+  "انشر Streamable HTTP server بأمان، وتعرّف على endpoints الـ SSE وWebSocket",
+  "استخدم الـ SDKs الرسمية عشان تكتب server وتوصّل client بـ Claude",
+  "سجّل servers من نوع stdio وHTTP وSSE وWebSocket في Claude Code",
+  "اضبط MCP servers وصلاحيات الـ tools في الـ Agent SDK، وافهم startup timeouts"
+ ],
+ "kc_en": [
+  [
+   "MCP server primitives",
+   "An MCP server is a small, focused program that offers three kinds of capability to a host application: tools the model can call, resources that supply context, and prompts that act as reusable message templates. The host keeps control of the conversation, and the server only answers the requests it receives."
+  ]
+ ],
+ "obj_en": [
+  "Describe the roles of host, client, and server in the MCP architecture",
+  "Explain how a server advertises its features through capability declaration",
+  "Define a tool with a valid inputSchema and return text or structured results",
+  "Expose resources and resource templates, and secure file:// resources",
+  "Publish parameterised prompts and return the correct error codes",
+  "Choose between the stdio and Streamable HTTP communication patterns and keep a stdio server's stdout clean",
+  "Apply the stdio transport rules for stdout, stderr, and shutdown",
+  "Deploy a Streamable HTTP server securely, and recognise SSE and WebSocket endpoints",
+  "Use the official SDKs to author a server and to connect a client to Claude",
+  "Register stdio, HTTP, SSE, and WebSocket servers in Claude Code",
+  "Configure MCP servers and tool permissions in the Agent SDK, and reason about startup timeouts"
+ ]
+}

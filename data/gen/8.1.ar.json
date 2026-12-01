@@ -1,0 +1,159 @@
+{
+ "code": "8.1",
+ "summary": "الـ **Tool use** هو عقد (contract): إنت بتعلن أنهي عمليات موجودة وشكل الـ inputs بتاعتها، وClaude بيقرر إمتى ينادي عليها، وClaude عمره ما بيشغّل كود بنفسه. المكان اللي الـ tool بيشتغل فيه بيحدد إنت هتبني إيه. الـ **Client tools** (من تعريفك، أو بـ Anthropic-schema زي `bash` و`memory` و`text_editor` و`computer`) بتشتغل في الـ app بتاعك: Claude بيرد بـ `stop_reason: \"tool_use\"`، والـ while loop بتاعك بينفّذ كل نداء ويرجّع `tool_result` الـ `tool_use_id` بتاعه مطابق، وبيستخدم `is_error: true` للفشل. الـ **Server tools** (`web_search` و`web_fetch` و`code_execution` و`tool_search`) بتشتغل على infrastructure بتاع Anthropic، وبتظهر كـ blocks من نوع `server_tool_use`، ومش محتاجة `tool_result`.\n\nالتعريف فيه `name` (لازم يطابق `^[a-zA-Z0-9_-]{1,128}$`) و`description` و`input_schema`؛ واختياري `input_examples` و`strict: true` (grammar-constrained، بيضمن inputs صالحة للـ schema). الـ descriptions لازم تقول إيه ومتى ومتى لأ، والـ parameters، والحدود. ابني مجموعات الـ tools بالدمج (consolidating) والـ namespacing وإرجاع نتايج high-signal. الـ `tool_choice` افتراضيه `auto`؛ و`any` أو `tool` باسم معين بيجبروا النداء لكن بيترفضوا على بعض الموديلات الأحدث. الـ server loops ممكن تنتهي بـ `pause_turn`. في الـ Agent SDK، الـ hooks وقواعد allow و`disallowed_tools` بتتحكم في النداءات؛ وقواعد deny بتتطبق قبل الـ permission mode.",
+ "decisions": [
+  [
+   "خطوة في workflow لازم دايمًا تنادي `submit_refund` ومفيش غيره.",
+   "اضبط `tool_choice` على `{\"type\": \"tool\", \"name\": \"submit_refund\"}`. الـ `any` بيخلّي Claude يختار أي tool؛ والـ `auto` مفيهوش ضمان."
+  ],
+  [
+   "API تحتاني رجّع HTTP 503 لنداء client tool.",
+   "رجّع `tool_result` بـ `tool_use_id` مطابق، ورسالة بتوصف الفشل، و`is_error: true` عشان Claude ما يعتبرهاش بيانات."
+  ],
+  [
+   "Claude أحيانًا بيبعت `passengers` كـ string بدل integer.",
+   "حط `strict: true` على الـ tool. الأمثلة والـ descriptions الأطول بتساعد بس مش بتضمن arguments بالنوع الصح."
+  ],
+  [
+   "الـ response فيه `stop_reason: pause_turn`.",
+   "الـ server tool loop وصل لحد الـ iterations. ابعت المحادثة تاني شاملة الـ response المتوقف مع نفس الـ tools؛ وحدد عدد مرات الاستكمال."
+  ],
+  [
+   "response من نوع `tool_use` فيه block `server_tool_use` من غير نتيجة بالإضافة لـ client `tool_use`.",
+   "شغّل الـ client tool وابعت بس blocks الـ `tool_result` بتاعته، مع نفس الـ tools array؛ وبعدها الـ API هيشغّل الـ server tool المؤجل."
+  ],
+  [
+   "Claude بيختار غلط من عشر tools منفصلة لكل إجراء على PR.",
+   "ادمجهم في tool واحد بـ parameter اسمه `action`؛ واعمل namespace للأسماء حسب الخدمة لما الـ tools تغطي خدمات كتير."
+  ],
+  [
+   "قاعدة أمان لازم دايمًا تمنع `rm -rf *` حتى في `bypassPermissions`.",
+   "ضيف `Bash(rm -rf *)` لـ `disallowed_tools`؛ قواعد deny المحددة بتتفحص قبل خطوة الـ permission-mode."
+  ],
+  [
+   "الكود بتاعك بيعمل regex parse لقرار من كلام Claude.",
+   "خلّي القرار ده tool call عشان الـ output يبقى له شكل ثابت."
+  ],
+  [
+   "Claude بيبعت نداء غلط (parameter مطلوب ناقص).",
+   "في التطوير حسّن الـ description؛ وفي الـ runtime رجّع نتيجة `is_error` بتسمّي المشكلة، وClaude بيعيد المحاولة 2-3 مرات بتصحيحات."
+  ]
+ ],
+ "terms": [
+  [
+   "أنهي أسماء tools بتتنفّذ على السيرفر؟",
+   "`web_search` و`web_fetch` و`code_execution` و`tool_search`."
+  ],
+  [
+   "إيه الحقول اللي بتكوّن tool معرّف من المستخدم؟",
+   "`name` و`description` و`input_schema` (JSON Schema)؛ واختياري `input_examples` و`strict`."
+  ],
+  [
+   "اسم الـ tool لازم يطابق أنهي regex؟",
+   "`^[a-zA-Z0-9_-]{1,128}$`."
+  ],
+  [
+   "يحصل إيه لو عنصر في `input_examples` مخالف للـ schema؟",
+   "الطلب بيرجّع 400."
+  ],
+  [
+   "`strict: true` بيعمل إيه؟",
+   "بيشغّل grammar-constrained sampling عشان الـ inputs تطابق الـ schema."
+  ],
+  [
+   "`disable_parallel_tool_use: true` بيعمل إيه؟",
+   "بيحدد Claude بنداء tool واحد على الأكتر في الـ turn."
+  ],
+  [
+   "أنهي stop reasons بتنهي الـ agentic loop؟",
+   "أي حاجة غير `tool_use`: `end_turn` و`max_tokens` و`stop_sequence` و`refusal` (و`pause_turn` بيتبعت تاني)."
+  ],
+  [
+   "الـ ids بتاعة server tool use بتبدأ بإيه؟",
+   "`srvtoolu_`."
+  ],
+  [
+   "إيه المطلوب في `tool_result`؟",
+   "`tool_use_id` مطابق للنداء؛ والـ `content` اختياري (string أو قايمة blocks من نوع text وimage وdocument وsearch_result)."
+  ],
+  [
+   "`disallowed_tools` بيعمل إيه مقارنةً بـ `allowed_tools`؟",
+   "`disallowed_tools` بيشيل الـ tool من الطلب فـ Claude مش بيشوفه؛ أما `allowed_tools` فبيعمل auto-approve بس، والـ tools اللي مش في القايمة بتروح للـ permission mode."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "أداة `bash` بتاعة Anthropic بتشغّل الأوامر على سيرفرات Anthropic.",
+   "why": "دي client tool بـ Anthropic-schema، والـ application بتاعك هو اللي بينفّذها.",
+   "fix": "لسه إنت اللي بتشغّلها وبترجّع `tool_result`؛ والفايدة إن الـ schema متدرّب عليه الموديل."
+  },
+  {
+   "trap": "`allowed_tools: [\"Read\"]` بيقصر الـ agent على القراءة بس تحت `bypassPermissions`.",
+   "why": "`allowed_tools` بيعمل pre-approve بس؛ والـ tools اللي مش في القايمة بتروح للـ permission mode اللي بيوافق عليها.",
+   "fix": "استخدم `disallowed_tools` أو تجنّب `bypassPermissions`."
+  },
+  {
+   "trap": "الـ `tool_choice` الإجباري (`any` أو `tool`) بيشتغل على كل الموديلات وبيضيف نص شرح.",
+   "why": "دور الـ assistant بيتعمله prefill فمفيش شرح قبل النداء، وبعض الموديلات الأحدث والـ extended thinking اليدوي بيرفضوه بـ 400.",
+   "fix": "على الموديلات دي استخدم `auto` مع strict tool use أو structured outputs."
+  },
+  {
+   "trap": "ابعت `tool_result` لـ blocks الـ server tools كمان.",
+   "why": "الـ server tools بتشتغل جوه loop بتاع Anthropic؛ والنتايج موجودة في الـ response أصلًا.",
+   "fix": "ماتبنيش `tool_result` ولا تتعامل مع `is_error` للـ server tools."
+  },
+  {
+   "trap": "الـ descriptions الأطول أو `input_examples` بتضمن arguments صالحة.",
+   "why": "بتخلّي النداءات الكويسة أرجح بس.",
+   "fix": "`strict: true` هو اللي بيضمن مطابقة الـ schema."
+  },
+  {
+   "trap": "نتايج الـ tools المفروض ترجّع كل اللي الـ API رجّعه.",
+   "why": "الـ responses المنفوخة بتضيّع الـ context.",
+   "fix": "رجّع بس الحقول high-signal ومعرّفات ثابتة."
+  }
+ ],
+ "tips": [
+  "الأسئلة بتقارن client بـ server tools: مين بينفّذ، وهل محتاج `tool_result`، وتعامل `pause_turn` أو الـ mixed-turn.",
+  "صياغة الضمان مهمة: إجبار tool معين هو `tool_choice` من نوع `tool`؛ وضمان inputs بنوع صحيح هو `strict: true`.",
+  "أسئلة الصلاحيات بتختبر ترتيب التقييم: قواعد deny والـ hooks قبل الـ permission mode؛ و`allowed_tools` مش قيد."
+ ],
+ "kc": [
+  [
+   "Tool use كعقد (contract)",
+   "إنت بتعلن أنهي عمليات موجودة وإيه شكل الـ inputs بتاعتها. Claude بيقرر إمتى ينادي عليها وبيبعت طلب منظّم. Claude عمره ما بيشغّل كود بنفسه: الـ application بتاعك أو سيرفرات Anthropic بينفّذوا النداء ويرجّعوا النتيجة."
+  ]
+ ],
+ "obj": [
+  "صنّف الـ tool: client معرّف من المستخدم، أو client بـ Anthropic-schema، أو بيتنفّذ على السيرفر، وقول الـ application بتاعك لازم يعمل إيه في كل حالة",
+  "قارن بين client-side وserver-side tools: مين بيشغّل الكود، ومين بيدير الـ loop، وإيه اللي بيرجع (tool_use وtool_result مقابل server_tool_use وpause_turn والـ mixed turns)",
+  "اكتب تعريف tool بـ name وdescription وinput_schema، واختياريًا input_examples وstrict",
+  "اكتب tool descriptions بتوجّه Claude للـ tool الصح",
+  "طبّق إرشادات Anthropic لبناء مجموعة الـ tools: الدمج والـ namespacing والـ responses high-signal",
+  "اضبط tool_choice وإدخالات الـ server tools صح، بما فيها القيود على إجبار استخدام tool",
+  "طبّق الـ loop المبني على stop_reason اللي بيوزّع نداءات الـ client tools",
+  "نسّق blocks الـ tool_result صح، بما فيها المحتوى متعدد الأجزاء",
+  "أشّر لأخطاء التنفيذ بـ is_error وفرّقها عن نداءات الـ tool الغلط",
+  "تعامل مع responses الـ server tools وpause_turn والـ turns اللي بتخلط server وclient tools",
+  "تحكّم في تنفيذ الـ tools بـ canUseTool وقواعد allow وdeny في الـ Agent SDK"
+ ],
+ "kc_en": [
+  [
+   "Tool use as a contract",
+   "You declare which operations exist and what shape their inputs take. Claude decides when to call them and sends back a structured request. Claude never runs code itself: your application or Anthropic's servers carry out the call and return the result."
+  ]
+ ],
+ "obj_en": [
+  "Sort a tool into user-defined client, Anthropic-schema client, or server-executed, and say what your application has to do for each",
+  "Contrast client-side and server-side tools: who runs the code, who drives the loop, and what comes back (tool_use and tool_result vs. server_tool_use, pause_turn, mixed turns)",
+  "Write a tool definition with name, description, input_schema, and optionally input_examples and strict",
+  "Write tool descriptions that steer Claude toward the right tool",
+  "Apply Anthropic's guidance on tool set construction: consolidation, namespacing, and high-signal responses",
+  "Configure tool_choice and server tool entries correctly, including the restrictions on forced tool use",
+  "Implement the stop_reason-driven loop that dispatches client tool calls",
+  "Format tool_result blocks correctly, including multi-part content",
+  "Signal execution errors with is_error and tell them apart from invalid tool calls",
+  "Handle server tool responses, pause_turn, and turns that mix server and client tools",
+  "Gate tool execution with canUseTool, allow rules, and deny rules in the Agent SDK"
+ ]
+}

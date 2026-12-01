@@ -1,0 +1,151 @@
+{
+ "code": "6.1",
+ "summary": "الـ context window هو الذاكرة الشغالة للموديل في الـ request الواحد. كل حاجة بتتحسب جواه: الـ system prompt، وكل الرسايل (ومعاها نتايج الـ tools والصور والمستندات)، وتعريفات الـ tools بتاعتك، والـ cached prefixes، وكمان output بتاع Claude نفسه مع الـ extended thinking. الـ Caching بيقلل سعر الـ prefix، مش حجمه. الـ windows الأكبر (1M token في موديلات وقتها و200k في موديلات تانية) مش معناها نتايج أحسن، لأن الدقة والـ recall بيقلوا كل ما الـ window يمتلي. ده اسمه **context rot**، فشغلتك إنك تنقي إيه اللي يدخل.\n\nاختار الحل على حسب مصدر الزحمة. **Context editing** (الـ beta `context-management-2025-06-27`، وobject اسمه `context_management` فيه `edits`) بيمسح أقدم نتايج الـ tools ويحط مكانها placeholders على السيرفر؛ و`clear_at_least` بيمنع المسح الصغير اللي بيكسر الـ cache، و`clear_thinking_20251015` مع `keep` بيتعامل مع turns الـ thinking. الـ Tool search بيقلل التعريفات اللي بتتحمل من الأول، والـ programmatic tool calling بيخلي النتايج الوسيطة بره الـ history، والـ prompt caching بيقلل التكلفة بس. للمحتوى اللي لسه مهم، الـ **compaction** بيستبدل الـ turns القديمة بملخص بيكتبه السيرفر؛ والـ on-demand هو الاختيار الافتراضي. الـ **Subagent isolation** بيمنع الزحمة من الأساس: بس آخر رسالة من الـ subagent هي اللي بترجع للـ parent. في Claude Code، الأمر `/compact` ممكن توجهه، وـ hook اسمه `PreCompact` ممكن يأرشف الـ transcript.",
+ "decisions": [
+  [
+   "فريق عامل cache لـ prefix حجمه 40k token، وبيسأل هل الـ cache hits بتقلل استهلاك الـ context.",
+   "لأ. الـ cached tokens (`cache_read_input_tokens`، `cache_creation_input_tokens`) لسه بتتحسب جوه الـ window. الـ Caching بيغير التكلفة، مش الحجم."
+  ],
+  [
+   "مسح نتايج الـ tools بيشتغل كتير، وبيفضي كام مية token بس، والـ cache hit rate بيقع.",
+   "ظبط `clear_at_least` عشان المسح يتخطى لو مش هيفضي tokens تكفي تبرر إبطال الـ cached prefix."
+  ],
+  [
+   "ضغط الـ context جاي من أكتر من 20 تعريف tool محملين من الأول.",
+   "استخدم tool search: tool واحدة اسمها `tool_search` بتحل محل عشرات الـ schemas المحملة من الأول، بس بتكلفك turn زيادة."
+  ],
+  [
+   "ضغط الـ context جاي من سلاسل طويلة من tool calls صغيرة نتايجها بتتراكم.",
+   "استخدم programmatic tool calling: سكريبت واحد في الـ code execution sandbox بيخلي النتايج الوسيطة بره الـ history."
+  ],
+  [
+   "بلوكات tool_result قديمة من turns كتير فاتت ماعادتش تفرق.",
+   "استخدم context editing عشان تمسح أقدم نتايج الـ tools وتحط مكانها placeholders."
+  ],
+  [
+   "voice agent مينفعش يتجمد وهو بيبني ملخص، ولازم يحتفظ بالـ turns الأخيرة حرفيًا.",
+   "استخدم on-demand compaction: ممكن يشتغل في الخلفية ويحتفظ بالـ turns الأخيرة كلمة بكلمة. الـ Threshold compaction بيوقف الـ request."
+  ],
+  [
+   "research agent لازم يقرا عشرات الملفات من غير ما يزحم المحادثة الرئيسية.",
+   "فوّض الشغل لـ subagent؛ قراياته الوسيطة تفضل في الـ context بتاعه ورسالته الأخيرة بس هي اللي ترجع للـ parent."
+  ],
+  [
+   "الـ Review محتاج فحوصات style وsecurity وcoverage بأسرع وقت، ومعزولة عن الشات الرئيسي.",
+   "شغّل الـ subagents المستقلة بالتوازي؛ الوقت الكلي هو وقت أبطأ واحد فيهم، مش مجموعهم."
+  ],
+  [
+   "الفريق لازم يأرشف الـ transcript كامل قبل ما الـ session تعمل compact.",
+   "استخدم `PreCompact` hook، بيشتغل قبل الـ compaction وبيستلم حقل trigger (manual أو auto)."
+  ]
+ ],
+ "terms": [
+  [
+   "يعني إيه context rot؟",
+   "الدقة والـ recall بيقلوا كل ما الـ context window يمتلي، فتنقية الـ window مهمة زي حجمها بالظبط."
+  ],
+  [
+   "أنهي beta بيفعّل context editing؟",
+   "`context-management-2025-06-27`، مع object اسمه `context_management` فيه قايمة `edits`."
+  ],
+  [
+   "context editing بيمسح أنهي نتايج tools الأول، وإيه اللي بيفضل؟",
+   "الأقدم، بالترتيب الزمني؛ كل واحدة بتتحول لـ placeholder، والـ tool calls بتفضل افتراضيًا."
+  ],
+  [
+   "`clear_tool_inputs: true` بيعمل إيه؟",
+   "بيمسح كمان parameters بتاعت الـ tool call، مش النتايج بس."
+  ],
+  [
+   "أنهي strategy بتمسح thinking blocks، وإزاي تحتفظ ببعضها؟",
+   "`clear_thinking_20251015` مع `keep`، مثلًا `{type: \"thinking_turns\", value: 2}` أو `\"all\"`."
+  ],
+  [
+   "الـ context edit بيحصل فين؟",
+   "على السيرفر قبل ما الـ prompt يوصل لـ Claude؛ الـ client بتاعك بيحتفظ بالـ history كاملة من غير تعديل."
+  ],
+  [
+   "الأمر `/compact focus on X` في Claude Code بيعمل إيه؟",
+   "بيوجّه الملخص يحتفظ باللي إنت تختاره؛ و`/autocompact 500k` بيحدد إمتى الـ compaction التلقائي يشتغل."
+  ],
+  [
+   "كام ملف اتلمس مؤخرًا Claude Code بيعيد قراءته بعد الـ compaction؟",
+   "لحد خمسة، الأحدث تعديلًا الأول؛ الباقي بيفضل في الملخص بس."
+  ],
+  [
+   "إمتى تستخدم `/clear` بدل `/compact`؟",
+   "لما تنتقل لشغل مالوش علاقة، عشان المحادثة القديمة ماتزاحمش الملفات اللي محتاجها بعد كده."
+  ],
+  [
+   "أنهي approach للـ compaction الـ docs جاعلاه الافتراضي؟",
+   "On-demand compaction في أي مكان متاح؛ والـ threshold compaction مناسب لو عايز الـ API يدير الـ context جوه الـ requests العادية."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الـ prompt caching بيقلل حجم الـ context window اللي بستخدمه.",
+   "why": "الـ cached prefixes لسه بتتحسب جوه الـ window؛ السعر بس هو اللي بيقل.",
+   "fix": "الـ Caching بيقلل التكلفة، مش عدد الـ tokens. استخدم context editing أو tool search أو الـ isolation عشان تصغّر الـ window."
+  },
+  {
+   "trap": "الـ context window الأكبر معناه إني أملاه بكل حاجة ليها علاقة.",
+   "why": "الدقة والـ recall بيقلوا كل ما الـ tokens تزيد (context rot).",
+   "fix": "نقّي الـ window: امسح النتايج القديمة، واعمل compact، واعزل الشغل في subagents."
+  },
+  {
+   "trap": "مسح الـ thinking blocks ببلاش بالنسبة للـ caching.",
+   "why": "المسح بيفضي مساحة بس بيبطل الـ cache من النقطة دي؛ الاحتفاظ بيها بس هو اللي بيحافظ عليه.",
+   "fix": "استخدم `keep` عشان تحتفظ بآخر turns الـ thinking لما الـ cache hits تهمك."
+  },
+  {
+   "trap": "الـ context editing محتاج مني أزامن الـ history المحلية مع النسخة المعدلة.",
+   "why": "التعديل بيتطبق على السيرفر قبل ما Claude يشوف الـ prompt.",
+   "fix": "الـ client بتاعك بيحتفظ بالـ history كاملة من غير تعديل؛ مفيش مزامنة مطلوبة."
+  },
+  {
+   "trap": "كل tool calls ونتايج الـ subagent بتتضاف لـ context الـ parent.",
+   "why": "كل subagent عنده محادثة جديدة خاصة بيه.",
+   "fix": "رسالة الـ subagent الأخيرة بس هي اللي بترجع للـ parent، كـ tool result."
+  },
+  {
+   "trap": "بعد الـ compaction، كل الملفات اللي Claude قراها بتتقرا تاني.",
+   "why": "Claude Code بيعيد قراءة عدد محدود من الملفات الأخيرة بس.",
+   "fix": "لحد خمسة بيتقروا تاني؛ وأي حاجة كانت في المحادثة بس بتتقلص لللي الملخص احتفظ بيه."
+  }
+ ],
+ "tips": [
+  "الأسئلة بتوصف الـ tokens جايه منين (تعريفات، نتايج tools، turns قديمة، قراية ملفات) وبتطلب منك تختار tool search ولا programmatic calling ولا context editing ولا compaction ولا subagent.",
+  "خد بالك من فخ الـ caching: أي اختيار بيقول إن الـ caching بيصغّر الـ window، أو إن المسح ببلاش للـ cache، غلط.",
+  "اختيارات الـ compaction بتتحدد بالتفاصيل: الخلفية مع الاحتفاظ بالـ turns الأخيرة يعني on-demand؛ والأرشفة قبل الـ compaction يعني `PreCompact` hook."
+ ],
+ "kc": [
+  [
+   "Context rot (تعفّن الـ context)",
+   "كل ما الـ context window يمتلي، الموديل بيبقى أقل دقة وبيفتكر أقل من اللي اتدّاله. فالمطلوب إنك تنقّي اللي بيدخل الـ window، مش تملاه بس عشان فيه مكان."
+  ]
+ ],
+ "obj": [
+  "اذكر كل حاجة في الـ Claude API request بتتحسب جوه الـ context window، ومعاها الـ cached prefixes والـ thinking",
+  "اشرح ليه الـ context rot بيخلي تنقية الـ window مهمة زي حجمها",
+  "اظبط tool result clearing وthinking block clearing بـ context editing، وتوقع كل واحد بيأثر إزاي على الـ prompt caching",
+  "اختار بين tool search وprogrammatic tool calling وprompt caching وcontext editing على حسب مصدر ضغط الـ context",
+  "اختار بين on-demand compaction وthreshold compaction والـ summarizer بتاعك لتطبيق معين",
+  "توقع إيه اللي بيفضل بعد الـ compaction في Claude Code والـ Agent SDK، ووجّه إيه اللي الملخص يحتفظ بيه",
+  "استخدم subagents عشان تخلي الشغل الوسيط بره context الـ agent الرئيسي، وحدد نطاقها بحقول `AgentDefinition`"
+ ],
+ "kc_en": [
+  [
+   "Context rot ",
+   "As the context window fills, the model gets less accurate and recalls less of what it was given. So the job is to curate what goes into the window, not to fill it just because there is room."
+  ]
+ ],
+ "obj_en": [
+  "List everything in a Claude API request that counts toward the context window, including cached prefixes and thinking",
+  "Explain why context rot makes curating the window as important as its size",
+  "Configure tool result clearing and thinking block clearing with context editing, and predict how each one affects prompt caching",
+  "Choose among tool search, programmatic tool calling, prompt caching and context editing based on where the context pressure comes from",
+  "Choose between on-demand compaction, threshold compaction and your own summarizer for a given application",
+  "Predict what survives compaction in Claude Code and the Agent SDK, and steer what the summary keeps",
+  "Use subagents to keep intermediate work out of the main agent's context, and scope them with AgentDefinition fields"
+ ]
+}

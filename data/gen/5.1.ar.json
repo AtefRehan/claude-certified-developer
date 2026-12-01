@@ -1,0 +1,157 @@
+{
+ "code": "5.1",
+ "summary": "الـ language model بيقرا ويكتب **tokens** مش كلمات. في الإنجليزي الـ token بتاع Claude بيغطي حوالي 3.5 حرف. الـ tokens هي اللي بتقيس الـ context window، وبتحدد سقف الـ output عن طريق `max_tokens`، وعليها الفاتورة. الـ model بيولّد token واحد في كل مرة، وبيختار اللي غالباً بييجي بعد اللي قبله، فالـ output ممكن يطلع سلس وغلط في نفس الوقت. الادعاءات الدقيقة زي الإحصائيات والـ URLs والاقتباسات لازم تتراجع الأول.\n\nالـ **context window** هو الذاكرة الشغالة لـ request واحد. فيه الـ system prompt وكل الرسائل وتعريفات الـ tools والـ output المتولّد، بما فيه الـ thinking. الـ flagship models الحالية (Opus 5.5 وOpus 4.8 وSonnet 5.5 وSonnet 4.6) عندها 1M token؛ أما Sonnet 4.5 وHaiku 4.5 فعندهم 200k. كل ما الـ input يكبر الـ recall بيضعف، وده اسمه context rot. الأمثلة اللي في الـ prompt بتوجّه الـ output طول ما هي موجودة في الـ window بس؛ والـ Claude API مفيهوش fine-tuning.\n\nالـ **Sampling** بيختار من بين الـ tokens المحتملة اللي بعد كده، وبيتحكم فيه `temperature` (الافتراضي 1.0، والمدى من 0.0 لـ 1.0) و`top_k` و`top_p`. الـ temperature 0 عمره ما ضمن output متطابق، وعلى models Claude 5 أي قيمة مش افتراضية بترجّع 400. الـ **non-determinism** ده موجود كمان على الـ third-party clouds، فاتأكد من البنية والمعنى، وشغّل الـ evals أكتر من مرة، واحفظ الـ response اللي اتصرفت عليه. والـ thinking كمان بيتغير: الـ adaptive thinking بيغيّر استخدام الـ tokens من مرة للتانية. الـ Extended thinking بـ `budget_tokens` يدوي، والـ adaptive أوتوماتيك، و`display: omitted` بيخبّي الـ thinking بس لسه بيتحاسب عليه، و`output_config.effort` بيحدد صرف الـ tokens، والـ fast mode بيسرّع الـ output.",
+ "decisions": [
+  [
+   "PM قدّر document إنجليزي 7,000 حرف بـ 7,000 token",
+   "استخدم حوالي 3.5 حرف لكل token، يعني تقريباً 2,000 token. النسبة بتختلف حسب اللغة."
+  ],
+  [
+   "ملخص أدبي متنسّق محتاج مراجعة؛ نراجع إيه الأول",
+   "الادعاءات الدقيقة: أسماء المؤلفين والإحصائيات والـ URLs والاقتباسات. التلفيق بيتركّز هناك، مش في السلاسة أو الترتيب."
+  ],
+  [
+   "عقد 700,000 token لازم يدخل في request واحد",
+   "استخدم model بـ window 1M زي Opus 4.8؛ Sonnet 4.5 وHaiku 4.5 عندهم 200k بس."
+  ],
+  [
+   "الفريق شال few-shot examples من الـ requests الجاية لأن الـ model اتعلّمها",
+   "الفايدة بتختفي. الأمثلة بتشتغل من خلال الـ context window في كل request بس؛ مفيش weights بتتغير."
+  ],
+  [
+   "regression test بالليل بيقارن رد Claude بنسخة متخزنة وبيفشل",
+   "اتأكد من البنية والـ fields المطلوبة، مش من النص بالحرف. الـ non-determinism موجود على أي provider، والـ temperature 0 مش بيحله."
+  ],
+  [
+   "coding agent مستقل بيشتغل 30+ دقيقة وبـ token budget بالملايين",
+   "ابدأ بـ effort من نوع xhigh، المصمم للشغل الطويل الأمد في الـ agentic والـ coding."
+  ],
+  [
+   "بوت FAQ بـ adaptive-thinking بيفكّر كتير في أسئلة تافهة",
+   "ضيف إرشاد في الـ system prompt إنه يرد مباشرة إلا لو الـ thinking هيفيد فعلاً. متستخدمش budget_tokens ولا display بقيمة omitted."
+  ],
+  [
+   "مساعد refactor بـ Opus وبـ streaming لازم يخلّص الـ outputs الطويلة أسرع، نفس الـ model، والسعر الأعلى مقبول",
+   "فعّل الـ fast mode بـ `speed: \"fast\"` والـ beta header؛ بيزوّد الـ output tokens في الثانية."
+  ],
+  [
+   "استعلامات lookup على Sonnet 5 محتاجة الـ reasoning مقفول تماماً",
+   "مرّر thinking type بقيمة `disabled` صراحةً؛ لو سبت الـ thinking من غير تحديد، الـ adaptive thinking بيفضل شغال."
+  ]
+ ],
+ "terms": [
+  [
+   "الـ token في Claude بيساوي تقريباً كام حرف في الإنجليزي؟",
+   "حوالي 3.5 حرف."
+  ],
+  [
+   "الـ context window فيه إيه؟",
+   "الـ system prompt والرسائل وتعريفات الـ tools ونتايج الـ tools والصور والـ documents والـ output المتولّد بما فيه الـ thinking."
+  ],
+  [
+   "أنهي models عندها window بـ 1M وأنهي بـ 200k؟",
+   "1M: Opus 5.5 وOpus 4.8 وSonnet 5.5 وSonnet 4.6 وباقي الـ flagships الحالية. 200k: Sonnet 4.5 وHaiku 4.5 والـ models الأقدم."
+  ],
+  [
+   "يعني إيه context rot؟",
+   "الدقة والـ recall بيقلّوا كل ما عدد الـ tokens في الـ window يكبر."
+  ],
+  [
+   "إيه القيمة الافتراضية للـ temperature والمدى بتاعها؟",
+   "الافتراضي 1.0، والمدى من 0.0 لـ 1.0."
+  ],
+  [
+   "الـ top_p بيتحكم في إيه؟",
+   "Nucleus sampling: بيقطع الاختيارات بالاحتمال التراكمي؛ أما top_k فبيقطع بعدد الـ tokens الأكثر احتمالاً."
+  ],
+  [
+   "إيه اللي بيحصل لو temperature أو top_p أو top_k مش افتراضيين على models Claude 5 وOpus 4.7؟",
+   "بيرجع خطأ 400."
+  ],
+  [
+   "أنهي parameter بيحدد الـ effort وإيه الافتراضي؟",
+   "`output_config.effort`؛ معظم الـ models الافتراضي بتاعها `high`، وOpus 5.5 الافتراضي `medium`."
+  ],
+  [
+   "الـ display بقيمة \"omitted\" بيغيّر إيه؟",
+   "بيرجّع حقل thinking فاضي وبيسرّع أول text token في الـ streaming، بس الـ thinking لسه بيتحاسب عليه."
+  ],
+  [
+   "سرعة الـ fast mode وإزاي بتفعّله؟",
+   "لحد 2.5x من الـ output tokens في الثانية على Opus 5.5 وOpus 5 وOpus 4.8؛ `speed: \"fast\"` مع الـ beta header `fast-mode-2026-02-01`."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الـ temperature 0 بتخلّي Claude deterministic.",
+   "why": "نفس الـ inputs ممكن تدّي outputs مختلفة بين الـ API calls، على أي provider.",
+   "fix": "صمّم على أساس إن فيه اختلاف: اتأكد من البنية والمعنى، مش من تطابق الـ bytes."
+  },
+  {
+   "trap": "الانتقال لـ third-party cloud provider بيدّي output متكرر.",
+   "why": "الـ non-determinism جاي من الـ sampling لكل token، مش من الـ host.",
+   "fix": "نفس أسلوب الـ validation بينطبق على الـ first-party والـ cloud providers."
+  },
+  {
+   "trap": "الـ few-shot examples بتعلّم الـ model بشكل دائم.",
+   "why": "الأمثلة بتفضل في الـ context window لـ request ده بس؛ والـ API مفيهوش fine-tuning.",
+   "fix": "ابعت الأمثلة مع كل request، وخليها متنوعة."
+  },
+  {
+   "trap": "الـ cached prefixes وتعريفات الـ tools مش بتتحسب من الـ context window.",
+   "why": "الـ caching بيغيّر السعر مش المساحة المشغولة؛ كل جزء من الـ request والـ output بيتحسب.",
+   "fix": "احسب الـ system والرسائل والـ tools والـ output كلها على الـ window."
+  },
+  {
+   "trap": "ضبط display على omitted بيقلّل تكلفة الـ thinking.",
+   "why": "الـ thinking لسه بيتولّد وبيتحاسب كـ output؛ النص بس هو اللي بيتخبّى.",
+   "fix": "الـ omitted بيقلّل الـ latency لأول text token؛ استخدم effort للتحكم في التكلفة."
+  },
+  {
+   "trap": "الـ fast mode هو model أصغر وأسرع أو بيقلّل time to first token.",
+   "why": "بيشغّل نفس الـ weights على inference أسرع وبيزوّد الـ output tokens في الثانية بسعر أعلى.",
+   "fix": "استخدمه للتوليد الطويل بالـ streaming؛ واستخدم effort عشان تقلّل التكلفة."
+  }
+ ],
+ "tips": [
+  "استنى أسئلة سيناريو فيها الحل اللي شكله منطقي (temperature 0 أو عدم إدخال الأمثلة أو تغيير الـ provider) يبقى غلط بسبب الـ non-determinism أو الـ context لكل request.",
+  "الأرقام بتتختبر: 3.5 حرف لكل token، و1M مقابل 200k windows، ومدى temperature من 0.0 لـ 1.0، والـ fast mode 2.5x.",
+  "أسئلة الـ thinking بتدور على أنهي model بيقبل أنهي mode، وإيه اللي الـ display بقيمة omitted بيوفره وإيه اللي مش بيوفره."
+ ],
+ "kc": [
+  [
+   "توليد الـ token اللي بعده",
+   "الـ language model بيكتب إجابته token ورا token. كل token بيتختار من اللي غالباً بييجي بعد النص اللي فات. نفس العملية دي هي اللي بتخلّي الـ output سلس، وهي كمان اللي بتخلّيه يقول حاجات تبان معقولة وهي غلط."
+  ]
+ ],
+ "obj": [
+  "اشرح يعني إيه token وقدّر النص بيتحوّل لكام token",
+  "اشرح إزاي توليد الـ token اللي بعده بيطلّع نص سلس ممكن يبقى ملفّق، وفين التلفيق بيتركّز",
+  "اعرف إيه اللي بيتحسب على الـ context window بتاع الـ request، وأنهي models تقدر تشيل حجم input معين",
+  "اشرح ليه الأمثلة في الـ prompt بتوجّه الـ output من غير ما الـ model يتعاد تدريبه",
+  "اشرح ليه نفس الـ prompts بتدّي outputs مختلفة وإيه اللي temperature وtop_k وtop_p بيتحكموا فيه",
+  "صمّم tests وcaches وميزانيات تكلفة تتحمّل الـ non-determinism بين التشغيلات والـ providers",
+  "فرّق بين الـ extended thinking (بـ budget_tokens يدوي) والـ adaptive thinking، واعرف أنهي models بتقبل كل واحد",
+  "اشرح إزاي الـ thinking tokens بتتحاسب وبتتعدّ، بما فيها لما display يبقى omitted",
+  "ظبّط الـ effort parameter واختار مستوى مناسب للـ workload",
+  "اشرح الـ fast mode بيغيّر إيه وإيه اللي مش بيغيّره"
+ ],
+ "kc_en": [
+  [
+   "Next-token generation ",
+   "A language model writes its answer one token at a time. Each token is picked from what tends to follow the text so far. The same process makes the output fluent and also lets it state plausible things that are false."
+  ]
+ ],
+ "obj_en": [
+  "Explain what a token is and estimate how text maps to tokens",
+  "Describe how next-token generation produces fluent text that can be fabricated, and where fabrication concentrates",
+  "Work out what counts toward a request's context window and which models can hold a given input size",
+  "Explain why examples in a prompt steer output without retraining the model",
+  "Explain why identical prompts give different outputs and what temperature, top_k and top_p control",
+  "Design tests, caches and cost budgets that tolerate non-determinism across runs and providers",
+  "Distinguish extended thinking (manual budget_tokens) from adaptive thinking and know which models accept each",
+  "Explain how thinking tokens are billed and counted, including when display is omitted",
+  "Set the effort parameter and choose a level for a workload",
+  "Explain what fast mode changes and what it does not"
+ ]
+}

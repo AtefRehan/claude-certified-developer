@@ -1,0 +1,39 @@
+{
+ "code": "1.2",
+ "summary": "Every Claude agent runs the same cycle: prompt, tool calls, results back, repeat until an answer with no tool call. The build options differ in who writes and runs that **agent harness**. With the **Client SDK** you write the tool loop yourself (or use the beta tool runner) and define and run every tool, best for custom loops and fine control. The **Agent SDK** is a Python or TypeScript library that runs Claude Code's loop, built-in tools, permissions, sessions, hooks, subagents and MCP support inside your own process. **Claude Managed Agents** has Anthropic host the harness; you configure four concepts: agent, environment, session and events. Managed Agents can run in an Anthropic cloud sandbox or a self-hosted sandbox, and is not currently eligible for ZDR or HIPAA BAA.\n\nIn the Agent SDK, `query()` is the loop. It yields a `SystemMessage` (subtype `init`), `AssistantMessage` and `UserMessage` pairs, then a `ResultMessage`. Control it with `allowedTools`, `disallowedTools`, `permissionMode`, `canUseTool`, `maxTurns`, `maxBudgetUsd` and `settingSources`. Hooks run your code at fixed points, and subagents are declared in the `agents` option and started through the `Agent` tool.",
+ "decisions": [
+  ["A team wants Claude Code's file and shell tools, hooks and sessions inside their own Python service without writing the tool loop", "Agent SDK: it runs Claude Code's loop and built-in tools as a library in a process you operate."],
+  ["The loop itself is the product, for example a custom stopping rule or custom context trimming", "Client SDK: you write the loop (or use the beta tool runner) and keep fine-grained control."],
+  ["Long-running asynchronous multi-hour sessions, and the small team will not operate sandboxes or session storage", "Managed Agents: Anthropic runs the harness, a sandbox per session and the event log."],
+  ["An agent must reach an internal service with no public route, and Anthropic should run the agent loop", "Managed Agents with a self-hosted sandbox: orchestration stays on Anthropic's side, tools run in your network."],
+  ["Data cannot leave your network boundary or the work needs your own compliance and audit controls", "Self-hosted sandbox; otherwise the cloud environment means less infrastructure to run."],
+  ["An agent must never write to `.env`, even if someone later runs the session in `bypassPermissions`", "Register a `PreToolUse` hook matched to `Write|Edit` that returns `permissionDecision` `deny`; hook denies hold in every permission mode."],
+  ["Redirect every Write call into `/sandbox` without telling the model or asking approval", "Hook returns `permissionDecision` `allow` with `updatedInput` rewriting `file_path`; `updatedInput` needs `allow` to take effect."],
+  ["A read-only agent should be unable to run Bash", "Put Bash in `disallowedTools`; `allowedTools` only auto-approves and does not restrict."],
+  ["Save the full conversation before the SDK summarizes older history", "Use a `PreCompact` hook for transcript archiving."]
+ ],
+ "terms": [
+  ["What is the agent harness?", "The code that runs the loop around the model: sends the prompt, executes requested tools, feeds results back and decides when to stop."],
+  ["What are the four Managed Agents building blocks?", "Agent (model, prompt, tools, MCP servers, skills), environment, session, events."],
+  ["In which order does `query()` yield messages?", "`SystemMessage` init, `AssistantMessage` and `UserMessage` cycles, final text `AssistantMessage`, then `ResultMessage`."],
+  ["What does `ResultMessage` contain?", "The result, token usage, cost and session ID."],
+  ["Which `query()` options cap a run?", "`maxTurns` caps turns and `maxBudgetUsd` caps spend; `subtype` shows which limit hit and only `success` includes `result` text."],
+  ["How do you continue after `error_max_turns`?", "Save the session ID and resume that session with a higher limit."],
+  ["What does `settingSources: [\"project\"]` do?", "Loads CLAUDE.md, skills and filesystem hooks from the working directory."],
+  ["Which fields define a subagent in `agents`?", "`description` (when to use), `prompt` (behaviour), `tools` (what it can do), `model` (optional override)."],
+  ["What tool starts a subagent, and its old name?", "The `Agent` tool, called `Task` in older SDK versions; match both names."],
+  ["Which hook events are TypeScript only?", "`SessionStart`, `SessionEnd` and `PostCompact`."]
+ ],
+ "traps": [
+  {"trap": "Listing tools in `allowedTools` restricts the agent to those tools.", "why": "It only auto-approves them; unlisted tools stay available and fall through to the permission mode and `canUseTool`.", "fix": "Use `disallowedTools` to block tools outright."},
+  {"trap": "A system-prompt instruction is enough to keep the agent away from secrets files.", "why": "It is a guideline the model can deviate from and is not enforced by the runtime.", "fix": "Use a `PreToolUse` hook that denies; hooks are deterministic and hold even in `bypassPermissions`."},
+  {"trap": "A second `query()` call remembers the first one's work.", "why": "Each `query()` starts a new session by default.", "fix": "Pass `resume` with the session ID to reload the transcript."},
+  {"trap": "A self-hosted sandbox keeps all data off Anthropic's side.", "why": "Tool inputs and outputs still go back to Anthropic's control plane, where Claude runs.", "fix": "Self-hosting keeps files, processes and network access under your control, not the orchestration."},
+  {"trap": "Managed Agents is fine for zero-data-retention workloads.", "why": "Sessions store history, sandbox state and outputs on Anthropic's side.", "fix": "It is not currently eligible for ZDR or HIPAA BAA; you can delete sessions and files through the API."}
+ ],
+ "tips": [
+  "Scenarios describe who should run the loop and the sandbox; match Client SDK, Agent SDK or Managed Agents (cloud or self-hosted) to those constraints.",
+  "Guardrail questions favour hooks over prompts or modes because hook denials are enforced in every permission mode.",
+  "Know exact option names and the message order of `query()`, including that `allowedTools` does not restrict."
+ ]
+}

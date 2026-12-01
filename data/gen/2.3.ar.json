@@ -1,0 +1,159 @@
+{
+ "code": "2.3",
+ "summary": "الـ Messages API **stateless**: الكود بتاعك هو اللي شايل المحادثة وبيبعت تاني كل turn قبل كده وكل tool result وكل صورة في كل call. الـ request محتاج `model` و`max_tokens` و`messages`؛ والـ `content` في الرد array من blocks ليها أنواع (text، `tool_use`، thinking)، و`stop_reason` و`usage` بيقولوا لك تعمل إيه بعد كده. في الـ tool loop، كمّل طول ما `stop_reason` هو `tool_use`، ابعت blocks الـ `tool_result` في user message جديدة، وارجّع thinking blocks زي ما هي من غير تعديل وإلا تاخد 400. الـ server tools بترجّع `pause_turn` عند سقف الـ iterations. الـ prompt caching محتاج prefix متطابق byte-بـ-byte؛ علامة `cache_control` بتحدد الـ breakpoint، والعمر الافتراضي 5 دقايق و`\"ttl\": \"1h\"` بيطوّله. الـ streaming بيستخدم server-sent events، والـ Files API بيوفّر إنك تبعت bytes الصور تاني.\n\nالـ **Message Batches API** بيشغّل Messages requests بشكل asynchronous بنص السعر، لحد 100,000 request أو 256 MB، وكل واحد معاه `custom_id`. اعمل poll لحد `ended`، وبعدين اقرا النتايج. اختار realtime لما في حد مستني، و**batch** لما الشغل يقدر يستنى. الـ caching في الـ batches أقل توقعًا؛ جهّزه بـ request بـ cache مدته ساعة الأول.",
+ "decisions": [
+  [
+   "كود بيقرا `content[0].text` بيبوظ بعد تفعيل tools أو thinking.",
+   "الـ content array من blocks ليها أنواع؛ لف عليها واتعامل مع blocks الـ `text` و`tool_use` والـ thinking بدل كده."
+  ],
+  [
+   "رد بينتهي بـ `stop_reason: \"max_tokens\"`.",
+   "الرد اتقطع عند السقف بتاعك وده مش إجابة كاملة؛ زوّد `max_tokens` أو اتعامل مع القطع."
+  ],
+  [
+   "dashboard للـ moderation لازم تسجّل ليه Claude رفض.",
+   "اقرا الـ object اللي اسمه `stop_details` المصاحب لـ `stop_reason: \"refusal\"`."
+  ],
+  [
+   "`cache_read_input_tokens` بيفضل صفر لما العلامة الوحيدة على block فيه الوقت الحالي.",
+   "انقل علامة `cache_control` لآخر block ثابت عشان الـ prefix اللي قبل الـ timestamp يتكرر."
+  ],
+  [
+   "المستخدمين بيسألوا كل 20-30 دقيقة عن manual متخزّن في الـ cache حجمه 40,000 token.",
+   "حط `\"ttl\": \"1h\"` على الـ cache breakpoint، وتقبّل تكلفة الكتابة الأعلى."
+  ],
+  [
+   "agent بيبني turns الـ assistant من تاني بـ blocks الـ `tool_use` بس والـ thinking شغّال.",
+   "الـ API بيرجّع 400؛ ضيف رسالة الـ assistant بالظبط زي ما جت، بما فيها thinking blocks."
+  ],
+  [
+   "نفس الصورة 2 MB متضافة في كل turn.",
+   "ارفعها مرة واحدة على Files API وارجع لها بـ `file_id` في file source."
+  ],
+  [
+   "thinking budget بـ 32000 مع `max_tokens` بـ 16000 والـ validation بيفشل.",
+   "قلّل `budget_tokens` لحد ما يبقى أقل تمامًا من `max_tokens`."
+  ],
+  [
+   "إعادة تقييم 60,000 تذكرة مؤرشفة قبل الإثنين.",
+   "استخدم Message Batches API: حجم كبير، مفيش حد مستني، ونص السعر."
+  ],
+  [
+   "request builder اتنسخ لـ batch job والـ validation بيفشل.",
+   "شيل `stream: true`؛ والـ batches كمان بترفض `speed` و`max_tokens: 0`."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه الـ fields المطلوبة في Messages request؟",
+   "`model` و`max_tokens` و`messages`؛ والتعليمات بتروح في `system` على المستوى الأعلى."
+  ],
+  [
+   "إيه قيم `stop_reason` الممكنة؟",
+   "`end_turn` و`max_tokens` و`stop_sequence` و`tool_use` و`refusal` (و`pause_turn` للـ server tools)."
+  ],
+  [
+   "إيه عمر الـ cache الافتراضي وتكلفة الكتابة؟",
+   "5 دقايق، بتتجدد مع الاستخدام، بزيادة 25%؛ والـ TTL بتاع ساعة تكلفته 2x من الـ input الأساسي."
+  ],
+  [
+   "حقول الـ usage بتاعة الـ cache بتبلّغ بإيه؟",
+   "`cache_read_input_tokens` اللي اتخدمت من الـ cache؛ و`cache_creation_input_tokens` اللي اتكتبت جديد."
+  ],
+  [
+   "إيه الـ deltas الموجودة في الـ streaming؟",
+   "`text_delta` و`input_json_delta` (اعمل parse للـ JSON الجزئي عند `content_block_stop`) و`thinking_delta`، وبعدين `signature_delta`."
+  ],
+  [
+   "إيه أنواع مصادر الصور والصيغ المدعومة؟",
+   "`base64` (محتاج `media_type`) و`url` و`file`؛ jpeg وpng وgif وwebp."
+  ],
+  [
+   "إيه حدود حجم الـ batch ووقته ومدة الاحتفاظ؟",
+   "100,000 request أو 256 MB؛ النتايج جاهزة لما يخلص أو بعد 24 ساعة؛ وتنفع تتنزّل لمدة 29 يوم."
+  ],
+  [
+   "الـ batch request بيتعرّف بإيه؟",
+   "`custom_id` من 1-64 حرف أو رقم أو شرطة أو underscore، مع `params`."
+  ],
+  [
+   "إيه حدود عدد الصور في الـ request؟",
+   "100 للموديلات اللي context window بتاعها 200k token؛ و600 لكل الباقي."
+  ],
+  [
+   "Agent Platform بتاع Google Cloud بيختلف إزاي في الـ request؟",
+   "الموديل بيتنقل لـ URL بتاع الـ endpoint و`anthropic_version` بيروح في الـ body."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "Claude بيفتكر الصور والـ turns اللي فاتت، فابعتها مرة واحدة بس.",
+   "why": "الـ API مش بيحتفظ بذاكرة بين الـ calls.",
+   "fix": "ابعت التاريخ كله في كل call؛ واستخدم `file_id` من Files API عشان الصور تفضل قصيرة."
+  },
+  {
+   "trap": "الـ assistant turns المعبّاة مسبقًا (prefill) طريقة كويسة لتوجيه الـ output في كود جديد.",
+   "why": "Claude Opus 4.6 بيرفض بالفعل الـ prefilled assistant turns.",
+   "fix": "شيل الـ prefills؛ واستخدم رسالة `role: \"system\"` في نص المحادثة على الموديلات الحديثة."
+  },
+  {
+   "trap": "TTL أطول أو علامة زيادة بتصلّح cache مش بيحقق hit أبدًا.",
+   "why": "الـ prefix اللي بيتغيّر في كل request مش بيتكرر.",
+   "fix": "خلّي الـ prefix متطابق byte-بـ-byte وحط المحتوى المتغيّر في الآخر."
+  },
+  {
+   "trap": "`max_tokens` بيتحسب في حد OTPM والـ thinking ببلاش.",
+   "why": "الـ thinking tokens بتتحاسب كـ output وبتتحسب ضمن `max_tokens`.",
+   "fix": "حدّد `max_tokens` للـ thinking والرد مع بعض؛ وبس الـ tokens المتولّدة هي اللي بتتحسب في OTPM."
+  },
+  {
+   "trap": "الـ batches مينفعش تستخدم server tools أو tools أو thinking.",
+   "why": "تقريبًا أي Messages request مسموح.",
+   "fix": "بس `stream: true` و`speed` و`max_tokens: 0` هي المرفوضة."
+  },
+  {
+   "trap": "Batch مع system prompt مشترك بيضمن cache hits قريبة من 100%.",
+   "why": "requests الـ batch بتشتغل في نفس الوقت وبأي ترتيب، فكتير منها بيبدأ قبل ما الـ entry يتعمل.",
+   "fix": "ابعت request تجهيزي بـ cache block مدته ساعة الأول، وبعدين الباقي."
+  }
+ ],
+ "tips": [
+  "الأسئلة بتختبر الـ statelessness: أي حاجة Claude لازم يشوفها في turn N لازم تكون في request الـ turn N.",
+  "القرار بين Batch وrealtime بيتحسم بسؤال واحد: هل في حد مستني الإجابة؟",
+  "توقّع سيناريوهات debugging للـ cache فيها علامة أو قيمة متغيّرة بتكسر الـ prefix."
+ ],
+ "kc": [
+  [
+   "Stateless Messages API (الـ Messages API من غير حالة)",
+   "الـ Messages API مش بيحتفظ بذاكرة بين الـ calls. التطبيق بتاعك هو اللي شايل المحادثة وبيبعتها كلها، كل turn قبل كده وكل tool result وكل صورة، في كل request."
+  ]
+ ],
+ "obj": [
+  "اقرا رد Messages API: الـ content blocks بتاعته والـ stop_reason والـ usage",
+  "خلّي حالة المحادثة في الكود بتاعك وابعتها تاني في كل call من غير ما تكسر الـ prompt cache",
+  "شغّل client-side tool loop بيرجّع thinking blocks من غير تعديل",
+  "استهلك response بيتعمله streaming event بـ event، أو سيب الـ SDK يجمّعه",
+  "ابعت الصور inline، أو بـ URL، أو بـ Files API file_id",
+  "قول إيه اللي بيتغيّر في الـ request لما Claude بيتنادى عن طريق Google Cloud أو Amazon Bedrock",
+  "ابعت Message Batch بـ custom_ids، واعمل poll لحد ما ينتهي، وهات النتايج",
+  "اتعامل مع أنواع نتايج الـ batch الأربعة وحدود الحجم والوقت والبارامترات",
+  "قرّر بين Messages calls الـ realtime وbatch لـ workload معين، بما في ذلك الـ prompt caching بيتصرف إزاي في الـ batch"
+ ],
+ "kc_en": [
+  [
+   "Stateless Messages API",
+   "The Messages API keeps no memory between calls. Your application holds the conversation and sends all of it, every earlier turn, tool result and image, on every request."
+  ]
+ ],
+ "obj_en": [
+  "Read a Messages API response: its content blocks, stop_reason and usage",
+  "Keep conversation state in your own code and resend it on every call without breaking the prompt cache",
+  "Run a client-side tool loop that passes thinking blocks back unmodified",
+  "Consume a streamed response event by event, or let the SDK accumulate it",
+  "Send images inline, by URL, or by Files API file_id",
+  "Say what changes in a request when Claude is called through Google Cloud or Amazon Bedrock",
+  "Submit a Message Batch with custom_ids, poll it until it ends, and fetch its results",
+  "Handle the four batch result types and the limits on size, time and parameters",
+  "Decide between realtime Messages calls and a batch for a given workload, including how prompt caching behaves in a batch"
+ ]
+}

@@ -1,0 +1,40 @@
+{
+"code": "7.3",
+"summary": "A **hook** is a handler you register against a Claude Code lifecycle event. Claude Code executes it every time the event fires, whatever the model decided, so it does not depend on the model following instructions. `SessionStart` and `SessionEnd` fire once per session; `UserPromptSubmit`, `Stop` and `StopFailure` once per turn; `PreToolUse` and `PostToolUse` around every tool call (only `EndConversation` calls skip both).\n\nWhether a hook can **block** depends on timing: only events that fire before the action can stop it. `PreToolUse` cancels a call, `UserPromptSubmit` stops a prompt reaching Claude, while `PostToolUse` is too late and is for auditing. A **matcher** compares against the tool name: letters, digits, `_`, `-`, spaces, commas and `|` mean exact names, any other character makes an unanchored JavaScript regex. An `if` condition in permission-rule syntax such as `Bash(rm *)` narrows by arguments. In a command handler, exit `2` blocks and sends stderr to Claude; other codes let the call proceed unless stdout holds valid JSON. JSON `permissionDecision` is `deny`, `ask` or `allow`. A hook's `allow` only skips the prompt; deny and ask rules still apply. Put shared hooks in `.claude/settings.json`.",
+"decisions": [
+["A team must guarantee `rm -rf` never runs on production paths, regardless of model behaviour. Which hook event?", "`PreToolUse`: it fires before the tool executes and can deny the call. `PostToolUse` fires after the command already ran."],
+["A hook script prints a reason to stderr when it detects a dangerous command. How does it block the call?", "Exit with code `2`. The call is blocked and stderr is fed back to Claude as feedback."],
+["Operations wants every database-write MCP call to wait for a human to approve.", "Return `permissionDecision: ask` from a `PreToolUse` hook with matcher like `mcp__db__.*`. `deny` would rule the action out entirely."],
+["A tech lead wants a guardrail for everyone who clones the repo with no per-machine setup.", "Put it in `.claude/settings.json` in the repository, which is committed. User and `.local` files stay on one machine."],
+["You need a hook to cover every tool on one MCP server.", "Use a regex matcher such as `mcp__memory__.*`; MCP tools are named `mcp__<server>__<action>`."],
+["The hook script should run only for `rm` commands, not every Bash call.", "Keep matcher `Bash` and add an `if` condition `Bash(rm *)` on the handler so it starts only for matching arguments."],
+["A policy is too fuzzy for a regex (judgment needed).", "Use a prompt or agent handler, which puts a model's judgment in the check. For hard rules prefer a deterministic command handler."],
+["A hook script crashes with exit 1 because `jq` is missing. Is the call blocked?", "No. Non-2 exit codes with no valid JSON on stdout let the call proceed with a non-blocking error. Exit 2 deliberately."],
+["Prevent a turn ending before tests pass.", "Block on the `Stop` (or `SubagentStop`) event, which keeps Claude working rather than protecting the system."]
+],
+"terms": [
+["Which events fire once per session?", "`SessionStart` and `SessionEnd`."],
+["Which events fire once per turn?", "`UserPromptSubmit`, `Stop` and `StopFailure`."],
+["Which tool calls skip PreToolUse and PostToolUse?", "`EndConversation` calls."],
+["What does a matcher on a tool event compare against?", "The tool name only."],
+["What does matcher `Edit|Write` match?", "Exactly the Edit tool or the Write tool (exact-name list)."],
+["What does matcher `^Notebook` match?", "Any tool whose name starts with Notebook (unanchored regex, since `^` is not a plain character)."],
+["Where is the Bash command in PreToolUse input?", "`tool_input.command`; file tools use `tool_input.file_path`."],
+["What are the three `permissionDecision` values?", "`deny`, `ask`, `allow`."],
+["How do you refuse in `PermissionRequest`?", "Use the decision object in JSON output; exit code 2 does nothing there."],
+["How does an Agent SDK callback allow a call?", "Return an empty object; to refuse return the `hookSpecificOutput` structure. A callback exceeding its timeout blocks the call."]
+],
+"traps": [
+{"trap": "A PostToolUse hook with exit 2 can block a destructive edit.", "why": "PostToolUse fires after the tool already succeeded, so exit 2 only shows stderr to Claude.", "fix": "Use `PreToolUse` to prevent actions; PostToolUse is for audit, lint and feedback."},
+{"trap": "Any non-zero exit code from a PreToolUse script blocks the call.", "why": "Only exit 2 blocks by itself; other codes proceed unless stdout has schema-valid JSON.", "fix": "Exit 2 deliberately, or print valid JSON with `permissionDecision: deny`."},
+{"trap": "A hook returning `allow` overrides a project deny rule.", "why": "`allow` only skips the interactive prompt; deny and ask rules, including managed deny lists, still apply.", "fix": "Deny and ask rules win over a hook's `allow`."},
+{"trap": "A hook deny is ignored in bypassPermissions mode.", "why": "Hooks are evaluated before the permission mode is checked.", "fix": "A hook's deny still stops the tool in `bypassPermissions`."},
+{"trap": "The matcher can filter on the command arguments.", "why": "A matcher only sees the tool name.", "fix": "Add an `if` condition such as `Bash(rm *)` on the handler."},
+{"trap": "Putting the hook in `~/.claude/settings.json` protects the whole team.", "why": "The user file covers only your own projects.", "fix": "Use committed `.claude/settings.json` (or managed policy settings for the organization)."}
+],
+"tips": [
+"Questions ask which hook event can actually prevent an action: pick the one that fires before it takes effect, `PreToolUse`.",
+"Expect exit-code questions: exit 2 blocks with stderr feedback, exit 0 defers to normal permissions, other codes depend on valid JSON in stdout.",
+"Matcher questions test the character rule: plain characters are exact names, anything else becomes a regex."
+]
+}

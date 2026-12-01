@@ -1,0 +1,41 @@
+{
+ "code": "2.5",
+ "summary": "Claude never receives your prompt alone: each surface wraps it in a system prompt and loaded instruction files. The Agent SDK starts with a minimal system prompt (`systemPrompt` is undefined by default), so a port from `claude -p` loses behaviour unless you set `{ type: 'preset', preset: 'claude_code' }` (`system_prompt` in Python) and put additions in `append`. A plain string becomes a custom prompt and the preset is not used. Separately, `settingSources` controls which user, project and local sources (CLAUDE.md, rules, skills, subagents, settings) load; unset means all, `[]` turns them off but managed policy still loads.\n\nPlacement rule: instruction files hold what is true for every task; the prompt holds this task only. Keep CLAUDE.md under 200 lines, use path-scoped rules for narrow areas, and **never** put untrusted text (customer email, ticket, web page) into a system prompt, `append`, instruction file or skill. Pass it in the user message as material to work on.\n\nAn output schema is the contract with downstream code: meaningful field names, all read fields in `required`, `additionalProperties: false`, nullable types for values that may be absent. Pass it via `output_config.format` (`json_schema`), `messages.parse(output_format=Model)`, or the Agent SDK `outputFormat`, which returns `structured_output`.\n\nSession hygiene: **/compact** with a focus for related work, **/clear** for unrelated work, **subagents** for heavy reading. Plugins bundle skills, hooks, agents and MCP servers at a context and trust cost.",
+ "decisions": [
+  ["An Agent SDK service loses the behaviour `claude -p` had; CLAUDE.md conventions still arrive.", "Missing system prompt: use the `claude_code` preset and put additions in `append`. The SDK default is a minimal prompt."],
+  ["Port works behaviourally but team conventions never reach the agent.", "`settingSources` was narrowed; include the needed sources (unset loads all, `[]` loads none besides managed policy)."],
+  ["A triage service wants a ticket body in the system prompt via `append`.", "Don't. Untrusted text there gets the standing of your rules; put it in the user message as material to work on."],
+  ["A fact applies to every task, such as the build command or indentation.", "Put it in CLAUDE.md (loaded every session); per-task details like the bug or ticket go in the prompt."],
+  ["A rule matters only for `src/api/**/*.ts`.", "Make it a path-scoped rule so it loads only when Claude works with matching files."],
+  ["Structured output often fails with `error_max_structured_output_retries` on a deeply nested schema.", "Flatten nesting, reduce required fields, and make fields optional when the task may lack the information."],
+  ["Continuing the same task with bloated context.", "`/compact` with a focus, such as `/compact focus on the auth bug fix`."],
+  ["Next task is unrelated, or next job is heavy codebase reading.", "Unrelated: `/clear`. Heavy reading: delegate to a subagent so only a summary returns."],
+  ["A multi-tenant SDK service must return to a specific user's session later.", "Store each `session_id` per user and pass it as `resume`; `continue` would pick the most recent, possibly someone else's."],
+  ["Explore an alternative without losing the original session thread.", "Resume with `forkSession`; it starts a new session ID and leaves the original unchanged."]
+ ],
+ "terms": [
+  ["What is the default `systemPrompt` in the Agent SDK (TypeScript)?", "`undefined`, meaning a minimal prompt."],
+  ["What setting loads Claude Code's own system prompt in the SDK?", "`{ type: 'preset', preset: 'claude_code' }`; extra text goes in `append`."],
+  ["What does `settingSources: []` do?", "Turns off user, project and local settings; endpoint-managed policy still loads."],
+  ["Which API field takes a JSON schema, and what type?", "`output_config.format` with `type: \"json_schema\"`."],
+  ["Which constraints are removed from the schema sent to the API?", "`minimum`, `maximum`, `minLength`, `maxLength`; SDK helpers copy them into descriptions and still validate."],
+  ["Where does the Agent SDK return parsed structured output?", "`structured_output` in the result message; check for `error_*` subtypes first."],
+  ["What is the default cap on `-p --json-schema` validation attempts?", "`MAX_STRUCTURED_OUTPUT_RETRIES`, five attempts (first plus four retries)."],
+  ["What survives `/compact` from disk?", "Project-root CLAUDE.md, unscoped rules, auto memory and plan-mode plan; path-scoped rules return when a matching file is read."],
+  ["Default plugin install scope, and what are the others?", "User scope (all your projects); project (everyone in repo); local (you, this repo only)."],
+  ["How does the Agent SDK load a plugin?", "List directories in the `plugins` option, only `type: \"local\"`; plugin skills are prefixed like `my-plugin:greet`."]
+ ],
+ "traps": [
+  {"trap": "Leaving `settingSources` unset means project conventions are missing.", "why": "Unset follows CLI defaults and loads all sources.", "fix": "If CLAUDE.md arrives but behaviour differs, the missing piece is the `claude_code` system prompt preset."},
+  {"trap": "Passing a plain string as `systemPrompt` extends the preset.", "why": "A string becomes a custom prompt and the preset is not used; you must supply tool and safety guidance.", "fix": "Use the preset with `append` to extend Claude Code's prompt."},
+  {"trap": "A standing instruction typed in chat survives `/compact`.", "why": "Only what the summary keeps survives.", "fix": "Put instructions that must persist in CLAUDE.md, which is re-read from disk."},
+  {"trap": "`continue` is fine for a multi-user service.", "why": "It reopens the most recent session, which may belong to another user.", "fix": "Capture `session_id` per user and use `resume`."},
+  {"trap": "A plugin's `bin/` executable bypasses permission rules since the plugin is trusted.", "why": "It is an ordinary Bash tool call; hooks are the ones that run unprompted with full permissions.", "fix": "Permission rules apply to `bin/` calls and plugin MCP tools."},
+  {"trap": "Raising `max_tokens` fixes structured-output retry failures.", "why": "Causes are schema complexity, ambiguity or retry exhaustion.", "fix": "Simplify the schema and make uncertain fields optional."}
+ ],
+ "tips": [
+  "Expect questions that give a port from CLI to Agent SDK and ask whether the fix is the preset, `settingSources`, or `append`.",
+  "Content-placement questions test the boundary: untrusted per-task text goes in the user message, never an instruction channel.",
+  "For session handling, pick between `/compact` focus, `/clear`, subagents, and `resume` vs `continue` vs fork."
+ ]
+}

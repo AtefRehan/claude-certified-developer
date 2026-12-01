@@ -1,0 +1,155 @@
+{
+ "code": "2.1",
+ "summary": "اختيار موديل Claude بيبدأ بإنك تحوّل كل متطلب بيزنس لـ **functional requirement** يتقاس: قدرة معينة، أو هدف سرعة، أو تكلفة لكل request عند الحجم المتوقع، أو حد ثابت للحجم. أربع أسئلة بتحرّك القرار: القدرات (capabilities)، السرعة، التكلفة، و**الـ effort**. البارامتر `effort` (`output_config.effort`) إعداد لكل request بيوازن بين الذكاء والـ latency والتكلفة على Fable 5.1 وOpus 5.5 وSonnet 5.5 (الافتراضي high وmedium وhigh)، لكن مش على Haiku 4.5. الـ context window والـ maximum output حدود ثابتة بتستبعد موديلات قبل ما السعر يدخل في الحسبة. من الموديلات اللي فاضلة، اعمل eval مبني على متطلباتك وقارن **التكلفة لكل task مكتملة** مش سعر الـ token.\n\nبعد كده متطلبات الـ infrastructure. اختار الـ platform حسب الـ cloud الموجود عند العميل وحسب مين اللي بيشغّلها، لأن المشغّل هو اللي بيحدد ضوابط الـ retention والـ residency بتاعة مين اللي تنطبق. الـ inference جوه أمريكا بس بيستخدم `inference_geo` (أو إعدادات الـ workspace `allowed_inference_geos` و`default_inference_geo`)، وبيشتغل بس على Claude 4.6 وأحدث، وتكلفته 1.1x. **Zero Data Retention** عقد مش flag، والـ features اللي مش مؤهلة بتطلع برّاه من غير ما حد يقولك. الـ capacity بتتحدد بحدود RPM وITPM وOTPM، وسقف الصرف، و**Priority Tier** لو عايز throughput مضمون.",
+ "decisions": [
+  [
+   "متطلب بيقول إن الإجابات لازم توصل والعميل لسه على المكالمة، والميزانية مينفعش تزيد.",
+   "حوّلهم لهدف latency وتكلفة لكل request عند الحجم المتوقع، وبعدين اختار الموديل اللي بيحقق الاتنين."
+  ],
+  [
+   "جودة الـ output مقبولة بس الردود بطيئة وغالية عند حجم الـ production.",
+   "قلّل إعداد `effort` على الموديل الحالي وقيس التكلفة تاني، قبل ما تغيّر الموديل."
+  ],
+  [
+   "الـ workload لازم يبعت حوالي 600,000 token من عقود مدموجة في request واحد، وبأرخص تكلفة.",
+   "استبعد Haiku 4.5 (الـ window بتاعته 200K حد ثابت)؛ Sonnet 5.5 عنده window بـ 1M وهو الأرخص اللي بيناسب."
+  ],
+  [
+   "اتنين مرشحين الاتنين عدّوا حدود الحجم؛ مين يكسب؟",
+   "اللي أقل تكلفة لكل task مكتملة على eval مبني على متطلباتك، مش اللي سعر الـ token بتاعه أقل."
+  ],
+  [
+   "تحليل بالليل على ملايين السجلات، النتايج مطلوبة الصبح، وأقل تكلفة لكل token.",
+   "استخدم Message Batches API، هو asynchronous وأرخص بنسبة 50%."
+  ],
+  [
+   "جهة تنظيمية بتطلب إن الـ inference يشتغل في الولايات المتحدة لكل key في الـ workspace.",
+   "اضبط `allowed_inference_geos` و`default_inference_geo` على \"us\" على مستوى الـ workspace؛ بارامتر في الـ request لوحده مش enforcement."
+  ],
+  [
+   "فريق بيضيف `inference_geo=\"us\"` لـ requests على Claude Haiku 4.5.",
+   "الـ request بيرجّع error 400، لأن Haiku 4.5 أقدم من Claude 4.6؛ اختار موديل 4.6 أو أحدث."
+  ],
+  [
+   "عميل AWS-native عايز فوترة AWS Marketplace مع features بتاعة Claude API زي `inference_geo`.",
+   "Claude Platform on AWS: هي بتتشغّل من Anthropic، فـ features الـ Claude API والـ data residency بتنطبق."
+  ],
+  [
+   "العميل عايز throughput مضمون وهدف uptime 99.5% بس عايز Sonnet 5.5.",
+   "في تعارض: الـ Priority Tier مش متاح على Sonnet 5.5، فغيّر الموديل أو خفّف الضمان."
+  ],
+  [
+   "عميل ZDR أضاف Batch API لشغل بالليل.",
+   "الـ requests بتشتغل، بس الداتا دي بتتخزن تحت retention بتاع الـ Batch API نفسه وبتبقى برّه ZDR؛ مفيش حاجة بتتمنع."
+  ]
+ ],
+ "terms": [
+  [
+   "إيه الأسئلة الأربعة اللي بتحوّل المتطلبات لمعايير اختيار؟",
+   "القدرات (capabilities)، والسرعة، والتكلفة، والـ effort."
+  ],
+  [
+   "أنهي API field بيتحكم في الـ effort؟",
+   "`output_config.effort` على Messages API، بيتبعت مع كل request."
+  ],
+  [
+   "أنهي موديلات بتدعم effort، وإيه الافتراضي؟",
+   "Fable 5.1 (high)، Opus 5.5 (medium)، Sonnet 5.5 (high)؛ Haiku 4.5 لأ."
+  ],
+  [
+   "إيه حدود الـ maximum output؟",
+   "64K token على Haiku 4.5؛ و128K على باقي الموديلات."
+  ],
+  [
+   "إيه القيم اللي `inference_geo` بيقبلها، وإيه الافتراضي؟",
+   "\"us\" أو \"global\"؛ الافتراضي \"global\"."
+  ],
+  [
+   "إيه مضاعف السعر للـ inference جوه أمريكا بس؟",
+   "1.1x من السعر العادي على Claude API وClaude Platform on AWS."
+  ],
+  [
+   "الـ API بيحتفظ بالـ inputs والـ outputs قد إيه من غير ZDR؟",
+   "بتتمسح خلال 30 يوم."
+  ],
+  [
+   "إيه الحدود العادية لأغلب الموديلات الحالية؟",
+   "1,000 RPM و2,000,000 ITPM و400,000 OTPM؛ Fable 5.x بيسمح بس بـ 500,000 ITPM و100,000 OTPM."
+  ],
+  [
+   "إيه اللي بيحصل لما المؤسسة توصل لسقف الصرف بتاع الـ tier؟",
+   "بيرجع 429 بكود `enforced_spend_limit_reached` ومن غير retry-after header؛ والاستخدام بيقف لحد 00:00 UTC أول الشهر الجاي."
+  ],
+  [
+   "إيه اللي الـ Priority Tier بيطلبه؟",
+   "التزام بالـ capacity: عدد tokens في الدقيقة، ومدة 1 أو 3 أو 6 أو 12 شهر، ونسخة موديل محددة."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "الموديل الأرخص في الـ token هو الأرخص كاختيار.",
+   "why": "موديل رخيص بيفشل أو محتاج retries بيكلّف أكتر لكل task اتحلّت.",
+   "fix": "قارن التكلفة لكل task مكتملة على eval مبني على متطلباتك."
+  },
+  {
+   "trap": "ضبط `inference_geo` في الكود بيفرض الـ residency الأمريكي.",
+   "why": "أي request ممكن يسيبه، فالكود لوحده مش enforcement.",
+   "fix": "اضبط `allowed_inference_geos` و`default_inference_geo` على الـ workspace."
+  },
+  {
+   "trap": "الـ ZDR بيتفعّل بـ flag في الـ request وبيمنع أي feature بتخزّن داتا.",
+   "why": "الـ ZDR ترتيب تعاقدي على مستوى المؤسسة، والـ features الغير مؤهلة مش بتتمنع ولا بترجّع error.",
+   "fix": "صمّم على نداءات Messages API الـ stateless واستبعد الـ features الـ stateful."
+  },
+  {
+   "trap": "الـ 429 بتاع حد الصرف قابل للـ retry زي الـ rate limit.",
+   "why": "مفيهوش retry-after header وبيفضل لحد الشهر الجاي، فالـ retries هتفضل تفشل.",
+   "fix": "حدّد الميزانية للـ tier بحيث تكفي شهور الذروة؛ وحد بتحطه أنت أقل من السقف بيرجّع 400."
+  },
+  {
+   "trap": "الـ ZDR وضوابط Anthropic بتنطبق على كل platform.",
+   "why": "على Bedrock وGoogle Cloud مزوّد الـ cloud هو الـ data processor.",
+   "fix": "الـ ZDR لـ Claude API، وعلى الطلب لـ Claude Platform on AWS؛ واستخدم ضوابط المزوّد في الباقي."
+  },
+  {
+   "trap": "نقل الـ traffic لـ geo \"us\" بيدّي capacity زيادة في الـ rate limit.",
+   "why": "الـ rate limits مشتركة بين كل الـ geos.",
+   "fix": "حدّد الـ capacity من حدود المؤسسة والـ caching والـ Priority Tier."
+  }
+ ],
+ "tips": [
+  "الأسئلة بتدّيك قيد ثابت (حجم الـ context، الـ residency، ZDR، Priority Tier) وبتتوقع منك تستبعد الموديل أو الـ platform اللي بيكسره.",
+  "الـ workloads اللي التكلفة أولوية فيها ومفيش حد مستني بتشاور على Batch API؛ والمحتوى المتكرر في الـ prompt بيشاور على prompt caching.",
+  "توقّع إن الـ effort هو أول حاجة تجربها قبل ما تغيّر الموديل."
+ ],
+ "kc": [
+  [
+   "اختيار الموديل بناءً على المتطلبات",
+   "اختيار الموديل بيبدأ من المتطلبات. كل متطلب بيزنس بيتحوّل لمعيار قدرة أو سرعة أو تكلفة، أو حد ثابت للحجم، والموديل اللي تختاره هو اللي بيحقق كلهم بأقل تكلفة لكل task مكتملة."
+  ]
+ ],
+ "obj": [
+  "حوّل متطلب بيزنس لمعايير اختيار الموديل: القدرة، والسرعة، والتكلفة، والـ effort",
+  "استبعد الموديلات اللي الـ context window أو الـ maximum output بتاعها مش بيشيل الـ workload",
+  "استخدم eval مبني على الـ functional requirements عشان تقارن الموديلات المرشحة على التكلفة لكل task مكتملة",
+  "اختار الـ deployment platform من الـ cloud الموجود عند العميل ومين اللي بيعالج الداتا",
+  "فرض الـ inference جوه أمريكا بس باستخدام inference_geo وضوابط الـ geo على الـ workspace",
+  "اعرف إمتى المتطلب بيحتاج Zero Data Retention وأنهي features بتكسره",
+  "حدّد الـ capacity بالـ rate limits وحدود الصرف والـ Priority Tier"
+ ],
+ "kc_en": [
+  [
+   "Requirements-driven model selection",
+   "Picking a model starts with the requirements. Each business requirement becomes a capability, speed or cost criterion, or a hard size limit, and the model you choose is the one that meets them all at the lowest cost per completed task."
+  ]
+ ],
+ "obj_en": [
+  "Translate a business requirement into model selection criteria: capability, speed, cost and effort",
+  "Rule out models whose context window or maximum output cannot hold the workload",
+  "Use an eval built from the functional requirements to compare candidate models on cost per completed task",
+  "Choose a deployment platform from the customer's existing cloud and who processes the data",
+  "Enforce US-only inference with inference_geo and workspace geo controls",
+  "Recognize when a requirement calls for Zero Data Retention and which features break it",
+  "Size capacity with rate limits, spend limits and Priority Tier"
+ ]
+}

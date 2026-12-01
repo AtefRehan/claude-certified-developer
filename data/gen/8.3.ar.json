@@ -1,0 +1,145 @@
+{
+ "code": "8.3",
+ "summary": "فيه أربع طرق توسّع بيها Claude، واختيار الغلط بيكلّفك إما كود ماكنتش محتاجه أو context ماكنتش محتاج تصرفه. **Tools وMCP servers** بتدّي Claude حاجة ينادي عليها؛ و**skills** بتديه حاجة يقراها ويتبعها. ابدأ بالـ built-in tools. الـ Server tools (`web_search` و`web_fetch` و`code_execution`) بتشتغل على infrastructure بتاع Anthropic، أما الـ Anthropic-schema client tools (`bash` و`text_editor`) فلها schema متدرّب عليه الموديل لكن الـ application بتاعك لسه هو اللي بينفّذ كل نداء وبيرجّع `tool_result`. Claude Code والـ Agent SDK كمان فيهم `Read` و`Edit` و`Write` و`Bash` و`Grep` و`Glob`.\n\nاكتب **custom tool** بس لإجراء في الدومين الـ agent بيكرره كتير ومفيش حاجة موجودة بتعبّر عنه بنضافة؛ وفي الـ Agent SDK بيتسجّل عن طريق in-process MCP server. استخدم **MCP** عشان توصل لنظام خارجي. الـ **skill** هو directory فيه `SKILL.md`؛ المطلوب بس `name` (حد أقصى 64 حرف، حروف صغيرة وأرقام وشرطات) و`description` (حد أقصى 1024). مع الـ **progressive disclosure**، بس الـ name والـ description بيقعدوا في الـ system prompt (حوالي 100 token) لحد ما طلب يطابق. أقوى setups بتجمع MCP للاتصال مع skill للـ know-how. اعمل package للـ setup كـ plugin عشان تعيد استخدامه.",
+ "decisions": [
+  [
+   "refactor لمرة واحدة محتاج قراءة ملفات وأوامر shell وبحث في الكود.",
+   "استخدم الـ built-in tools (Read وEdit وBash وGrep وGlob)؛ مش محتاج كود جديد."
+  ],
+  [
+   "الفريق بيفضل يلصق نفس checklist الـ deployment متعدد الخطوات في الـ chat.",
+   "اعمله skill، واستدعيه بـ slash command زي `/deploy`. الـ CLAUDE.md للاتفاقيات الدايمة، مش للـ workflows."
+  ],
+  [
+   "Claude لازم ينشر release notes على Slack وفيه Slack MCP server متصان.",
+   "وصّل الـ MCP server الموجود عشان تعيد استخدام tools والـ authentication بتاعه؛ ماتكتبش custom tool من الصفر."
+  ],
+  [
+   "agent دعم لازم يقرا أرصدة من ledger خاص ورا REST gateway داخلي من غير MCP server.",
+   "عرّف custom tool بينادي الـ gateway وسجّله عن طريق in-process MCP server."
+  ],
+  [
+   "Claude يقدر يوصل للـ database بس بيتجاهل اتفاقيات الـ schema وأنماط الـ join بتاعة الفريق.",
+   "ضيف skill بتوثّق الـ schema وأنماط الـ query. الـ MCP بيدّي الاتصال، والـ skill بتدّي الـ know-how."
+  ],
+  [
+   "agent متوصّل بآلاف MCP tools بيحرق الـ context قبل ما يشوف الطلب.",
+   "استخدم tool search عشان Claude يحمّل الـ tools عند الطلب بدل كلها من الأول."
+  ],
+  [
+   "بتفضل تنسخ بيانات من tab في المتصفح Claude مش شايفه.",
+   "وصّل النظام ده كـ MCP server."
+  ],
+  [
+   "repository تاني محتاج نفس setup الـ skills والـ tools والـ MCP.",
+   "اعمله package كـ plugin، بنفس الطريقة اللي الـ features دي بتتجمّع وبتتوزّع بيها."
+  ],
+  [
+   "Claude عنده كذا PR tool متشابهين وبيختار الغلط.",
+   "ادمجهم في tool واحد بـ parameter اسمه `action` عشان تقلّل الغموض."
+  ]
+ ],
+ "terms": [
+  [
+   "أنهي أدوات Anthropic بتشتغل على infrastructure بتاعها؟",
+   "Server tools: `web_search` و`web_fetch` و`code_execution` و`tool_search`."
+  ],
+  [
+   "أنهي أدوات Anthropic-schema لسه بتشتغل في الـ app بتاعك؟",
+   "`bash` و`text_editor`: Anthropic كتبت الـ schema، والـ application بتاعك بينفّذ النداء وبيرجّع `tool_result`."
+  ],
+  [
+   "الـ skill directory فيه إيه؟",
+   "`SKILL.md` فيه التعليمات والـ metadata، بالإضافة لـ scripts وtemplates وملفات reference اختيارية."
+  ],
+  [
+   "حقول الـ frontmatter المطلوبة للـ skill وحدودها؟",
+   "`name` (حد أقصى 64 حرف، حروف صغيرة وأرقام وشرطات) و`description` (حد أقصى 1024 حرف)."
+  ],
+  [
+   "أنهي حقل بيحدد الـ skill هتشتغل ولا لأ؟",
+   "الـ `description`؛ لازم تقول الـ skill بتعمل إيه وتتستخدم إمتى."
+  ],
+  [
+   "إيه الموجود في الـ context عند الـ startup للـ skill؟",
+   "الـ name والـ description بس (حوالي 100 token) لحد ما طلب يطابق."
+  ],
+  [
+   "فين بتعيش skills بتاعة Claude Code؟",
+   "`~/.claude/skills/` (شخصية) و`.claude/skills/` (للمشروع)؛ ومفيش خطوة upload."
+  ],
+  [
+   "scripts الـ skill بتضيف إيه للـ context؟",
+   "الـ output بتاعها بس، مش الكود بتاعها أبدًا."
+  ],
+  [
+   "إزاي تقيّد الـ built-ins في الـ SDK؟",
+   "ابعت `tools` array فيها بس الـ built-ins اللي عايزها؛ وفعّل بالاسم بـ `allowed_tools`."
+  ],
+  [
+   "الـ skill محتاجة إيه على Claude API؟",
+   "أداة code execution، لأن الـ skills بتشتغل في الـ container بتاعها."
+  ]
+ ],
+ "traps": [
+  {
+   "trap": "أداة built-in زي `bash` بتتنفّذ عند Anthropic.",
+   "why": "كلمة built-in بتقولك مين صمّم الـ tool، مش مين بينفّذه.",
+   "fix": "الـ Anthropic-schema client tools بتشتغل في الـ application بتاعك؛ بس الـ server tools هي اللي بتشتغل عند Anthropic."
+  },
+  {
+   "trap": "الـ skill تقدر توصّل Claude بخدمة خارجية.",
+   "why": "الـ skill بتوفّر معرفة وworkflows، مش اتصال حي ولا authentication.",
+   "fix": "استخدم MCP للاتصالات وskill للإجراءات؛ واجمعهم لما تحتاج."
+  },
+  {
+   "trap": "حط checklist الـ deployment في CLAUDE.md.",
+   "why": "الـ CLAUDE.md اتفاقيات دايمة التحميل؛ والـ workflow بيتحمّل بإسراف في كل session.",
+   "fix": "الـ skill بتتحمّل عند الطلب."
+  },
+  {
+   "trap": "description قصير زي \"PDF helper\" كفاية للـ skill.",
+   "why": "Claude بيطابق الطلبات بالـ description، وده ماقالش إمتى تتستخدم.",
+   "fix": "اكتب الـ skill بتعمل إيه وتتستخدم إمتى."
+  },
+  {
+   "trap": "تحميل كل تعريفات MCP tools من الأول ببلاش.",
+   "why": "تعريفات الـ tools بتتحسب على الـ context window؛ آلاف الـ tools بتكلّف مئات الآلاف من الـ tokens.",
+   "fix": "الـ skill بتكلّف حوالي 100 token لحد ما تشتغل؛ واستخدم tool search لمجموعات الـ tools الكبيرة."
+  },
+  {
+   "trap": "اكتب custom tool الأول لأي قدرة جديدة.",
+   "why": "بيضيف كود ممكن ماتحتاجوش.",
+   "fix": "رتّب حسب التكلفة: built-ins، وبعدين MCP للأنظمة الخارجية، وبعدين skill، وبعدين custom tool للإجراءات المتكررة في الدومين."
+  }
+ ],
+ "tips": [
+  "أسئلة السيناريو بتدّيك دليل: إجراء متكرر معناه skill، ونظام خارجي معناه MCP، ومفيش server موجود لـ API داخلي معناه custom tool عن طريق in-process MCP.",
+  "اعرف تقسيمة التنفيذ: الـ server tools بتشتغل عند Anthropic، و`bash` و`text_editor` بيشتغلوا في الـ application بتاعك.",
+  "أسئلة الـ skill بتختبر progressive disclosure: الـ metadata متحمّلة دايمًا، والـ body عند المطابقة، والملفات المرفقة بس لما تتشاور عليها."
+ ],
+ "kc": [
+  [
+   "الاتصالات مقابل الـ know-how",
+   "الـ Tools وMCP servers بتدّي Claude حاجة ينادي عليها: إجراء كود بينفّذه، محليًا أو في نظام خارجي. والـ Skills بتدّي Claude حاجة يقراها ويتبعها: إجراء أو reference بيتحمّل بس لما المهمة تحتاجه. كتير من الـ setups الحقيقية محتاجة الاتنين."
+  ]
+ ],
+ "obj": [
+  "فرّق بين client tools من Anthropic وserver tools وuser-defined tools حسب مين بيكتب الـ schema والكود بيشتغل فين",
+  "قرر إمتى الـ built-in tools بتاعة الـ agent كفاية وإمتى يستاهل تكتب custom tool",
+  "اشرح إزاي progressive disclosure بتاع الـ skill بيبعد الـ know-how اللي مش مستخدم عن الـ context window",
+  "اختار MCP أو skill أو الاتنين لاحتياج معين، واشرح تكلفة الـ context لكل واحد"
+ ],
+ "kc_en": [
+  [
+   "Connections vs know-how",
+   "Tools and MCP servers give Claude something to call: an action that code carries out, locally or in an external system. Skills give Claude something to read and follow: a procedure or reference that loads only when the task needs it. Many real setups need both."
+  ]
+ ],
+ "obj_en": [
+  "Tell apart Anthropic-provided client tools, server tools and user-defined tools by who writes the schema and where the code runs",
+  "Decide when an agent's built-in tools are enough and when a custom tool is worth writing",
+  "Explain how a skill's progressive disclosure keeps unused know-how out of the context window",
+  "Choose MCP, a skill, or both for a given need, and explain the context cost of each"
+ ]
+}
